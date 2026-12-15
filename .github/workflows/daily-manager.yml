@@ -1,25 +1,51 @@
+
 name: Daily Manager Dispatch
+
 on:
   workflow_dispatch:
   schedule:
     - cron: "30 0 * * 1-5" # 08:30 Asia/Taipei, weekdays
+
 permissions:
   contents: write
+
 concurrency:
   group: ic-agent-state
   cancel-in-progress: false
+
 jobs:
   dispatch:
     runs-on: ubuntu-latest
+
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      # 安裝 Python 套件
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      # 確認 Groq SDK 已安裝
+      - name: Verify Groq SDK
+        run: |
+          python -m pip show groq
+          python -c "from groq import Groq; print('Groq SDK OK')"
+
+      # 執行 Manager Agent
       - name: Run manager dispatch
         run: python -m ic_agent daily
+
+      # 儲存任務狀態及報告
       - name: Commit dispatch and state
         run: |
           git config user.name "github-actions[bot]"
