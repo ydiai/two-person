@@ -3,11 +3,10 @@ import json
 import math
 import re
 
-ROOT = Path(__file__).resolve().parents[2]
-
 from pathlib import Path
 from datetime import datetime, timezone
 
+ROOT = Path(__file__).resolve().parents[2]
 
 # ============================================================
 # 1. CONFIGURATION
@@ -252,7 +251,6 @@ def interpolate_log_frequency(
 
     return 10 ** log_result
 
-
 def find_crossings(x, y, target):
     """
     Find all crossing points.
@@ -298,25 +296,12 @@ def find_crossings(x, y, target):
 
     return results
 
-
-def unwrap_phase(degrees):
-    """
-    Basic phase unwrapping.
-    """
-
-    if not degrees:
-        return []
-
-    result = [degrees[0]]
-    offset = 0
-
-   
 def unwrap_phase(degrees):
     """
     Correct phase unwrapping.
 
-    使用前一個已展開的相位計算跳變，
-    避免連續跨越多個 360 度時發生錯誤。
+    使用相鄰原始相位的差值，
+    將相位連續展開，避免 360 度跳變。
     """
 
     if not degrees:
@@ -332,17 +317,18 @@ def unwrap_phase(degrees):
         delta = current - previous_raw
 
         while delta > 180:
-            current -= 360
             delta -= 360
 
         while delta < -180:
-            current += 360
             delta += 360
 
-        # 使用前一個已展開的相位
         result.append(result[-1] + delta)
 
     return result
+
+
+   
+
 
 # ============================================================
 # 4. AC ANALYSIS
@@ -1051,6 +1037,7 @@ def verify_specifications(metrics, specifications):
 # 9. NGSPICE RESULT PARSER
 # ============================================================
 
+
 def parse_ngspice_result(
     simulation_result,
     specifications=None
@@ -1090,6 +1077,10 @@ def parse_ngspice_result(
         ).isoformat()
     }
 
+    # --------------------------------------------------------
+    # 1. Validate simulation result
+    # --------------------------------------------------------
+
     if not isinstance(simulation_result, dict):
 
         result["errors"].append(
@@ -1112,6 +1103,10 @@ def parse_ngspice_result(
 
         return result
 
+    # --------------------------------------------------------
+    # 2. Resolve simulation directory
+    # --------------------------------------------------------
+
     run_dir_value = simulation_result.get("run_dir")
 
     if not run_dir_value:
@@ -1122,26 +1117,20 @@ def parse_ngspice_result(
 
         return result
 
-run_dir = Path(run_dir_value)
+    run_dir = Path(run_dir_value)
 
-if not run_dir.is_absolute():
+    if not run_dir.is_absolute():
 
-    root_candidate = ROOT / run_dir
-    cwd_candidate = Path.cwd() / run_dir
+        root_candidate = ROOT / run_dir
+        cwd_candidate = Path.cwd() / run_dir
 
-    if root_candidate.exists():
-        run_dir = root_candidate
+        if root_candidate.exists():
 
-    elif cwd_candidate.exists():
-        run_dir = cwd_candidate
+            run_dir = root_candidate
 
-if not run_dir.exists():
+        elif cwd_candidate.exists():
 
-    result["errors"].append(
-        f"Simulation directory not found: {run_dir}"
-    )
-
-        return result
+            run_dir = cwd_candidate
 
     if not run_dir.exists():
 
@@ -1151,7 +1140,139 @@ if not run_dir.exists():
 
         return result
 
+    # --------------------------------------------------------
+    # 3. Analyze simulation outputs
+    # --------------------------------------------------------
+
     metrics = {}
+
+    # AC analysis
+    ac_path = run_dir / EXPECTED_FILES["ac"]
+
+    if ac_path.exists():
+
+        result["files_found"].append("ac.csv")
+
+        try:
+
+            metrics["ac"] = analyze_ac(ac_path)
+
+        except Exception as exc:
+
+            result["errors"].append(
+                f"AC analysis error: {exc}"
+            )
+
+    # Loop gain analysis
+    loop_path = run_dir / EXPECTED_FILES["loopgain"]
+
+    if loop_path.exists():
+
+        result["files_found"].append("loopgain.csv")
+
+        try:
+
+            metrics["loopgain"] = analyze_loop_gain(
+                loop_path
+            )
+
+        except Exception as exc:
+
+            result["errors"].append(
+                f"Loop gain analysis error: {exc}"
+            )
+
+    # Transient analysis
+    tran_path = run_dir / EXPECTED_FILES["transient"]
+
+    if tran_path.exists():
+
+        result["files_found"].append("tran.csv")
+
+        try:
+
+            metrics["transient"] = analyze_transient(
+                tran_path
+            )
+
+        except Exception as exc:
+
+            result["errors"].append(
+                f"Transient analysis error: {exc}"
+            )
+
+    # DC analysis
+    dc_path = run_dir / EXPECTED_FILES["dc"]
+
+    if dc_path.exists():
+
+        result["files_found"].append("dc.csv")
+
+        try:
+
+            metrics["dc"] = analyze_dc(dc_path)
+
+        except Exception as exc:
+
+            result["errors"].append(
+                f"DC analysis error: {exc}"
+            )
+
+    result["metrics"] = metrics
+
+    # --------------------------------------------------------
+    # 4. Specification verification
+    # --------------------------------------------------------
+
+    verification = verify_specifications(
+        metrics,
+        specifications
+    )
+
+    result["verification"] = verification
+
+    # Parser errors must never produce PASS.
+    if result["errors"]:
+
+        overall = "NOT VERIFIED"
+
+    else:
+
+        overall = verification["status"]
+
+    result["status"] = overall
+    result["overall_status"] = overall
+
+    # --------------------------------------------------------
+    # 5. Save verification report
+    # --------------------------------------------------------
+
+    report_path = run_dir / "verification.json"
+
+    result["report_file"] = str(report_path)
+
+    try:
+
+        report_path.write_text(
+            json.dumps(
+                result,
+                ensure_ascii=False,
+                indent=2,
+                default=str
+            ),
+            encoding="utf-8"
+        )
+
+    except Exception as exc:
+
+        result["errors"].append(
+            f"Unable to write verification report: {exc}"
+        )
+
+        result["status"] = "NOT VERIFIED"
+        result["overall_status"] = "NOT VERIFIED"
+
+    return result
 
     # --------------------------------------------------------
     # AC
