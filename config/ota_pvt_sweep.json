@@ -5,6 +5,7 @@
   "output_dir": "reports/ota_pvt",
   "ngspice_executable": "ngspice",
   "timeout_seconds": 120,
+  "temperature_c": 25,
 
   "specifications": {
     "phase_margin_deg_min": 60.0,
