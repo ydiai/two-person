@@ -1,9 +1,17 @@
+
 name: Daily Engineer Execution & Review
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 9 * * 1-5" # 17:00 Asia/Taipei, weekdays
+
+  # Manager Workflow 成功完成後，自動觸發 Engineer
+  workflow_run:
+    workflows:
+      - "Daily Manager Dispatch"
+    types:
+      - completed
+    branches:
+      - main
 
 permissions:
   contents: write
@@ -14,6 +22,16 @@ concurrency:
 
 jobs:
   execute-review:
+    # 手動執行，或 Manager 成功完成時才執行
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event_name == 'workflow_run' &&
+          github.event.workflow_run.conclusion == 'success'
+        )
+      }}
+
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -22,7 +40,7 @@ jobs:
       GROQ_MODEL: ${{ vars.GROQ_MODEL }}
 
     steps:
-      - name: Checkout repository
+      - name: Checkout latest Manager dispatch
         uses: actions/checkout@v4
         with:
           ref: main
@@ -52,11 +70,19 @@ jobs:
           ngspice --version
           which ngspice
 
-      - name: Run Engineer execution and Manager review
-        id: engineer
-        run: python -m ic_agent execute
+      - name: Show dispatch state
+        run: |
+          echo "Trigger event: ${{ github.event_name }}"
+          echo "Manager conclusion: ${{ github.event.workflow_run.conclusion }}"
+          git log -1 --oneline
+          python -c "import json; print(json.dumps(json.load(open('data/state.json')), indent=2, ensure_ascii=False))"
 
-      # 即使 Engineer 執行失敗，也盡量保留已產生的 Log / Report。
+      - name: Run Engineer execution and review
+        id: engineer
+        run: |
+          python -m ic_agent execute
+
+      # 即使執行失敗，也保留已產生的證據
       - name: Upload EDA logs and reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -70,7 +96,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      # 即使 Engineer step 失敗，也提交已成功寫出的 state / reports。
+      # 保存 Engineer 執行結果
       - name: Commit report, state, and EDA logs
         if: always() && !cancelled()
         run: |
@@ -86,8 +112,8 @@ jobs:
           fi
 
           if ! git diff --cached --quiet; then
-            git commit -m "chore(agent): engineer EOD report and EDA evidence"
-            git push
+            git commit -m "chore(agent): engineer execution and EDA evidence"
+            git push origin HEAD:main
           else
-            echo "No state, report, or EDA evidence changes to commit."
+            echo "No state, report, or EDA evidence changes."
           fi
