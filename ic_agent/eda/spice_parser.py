@@ -3,6 +3,8 @@ import json
 import math
 import re
 
+ROOT = Path(__file__).resolve().parents[2]
+
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -308,20 +310,39 @@ def unwrap_phase(degrees):
     result = [degrees[0]]
     offset = 0
 
+   
+def unwrap_phase(degrees):
+    """
+    Correct phase unwrapping.
+
+    使用前一個已展開的相位計算跳變，
+    避免連續跨越多個 360 度時發生錯誤。
+    """
+
+    if not degrees:
+        return []
+
+    result = [float(degrees[0])]
+
     for i in range(1, len(degrees)):
 
-        delta = degrees[i] - degrees[i - 1]
+        current = float(degrees[i])
+        previous_raw = float(degrees[i - 1])
 
-        if delta > 180:
-            offset -= 360
+        delta = current - previous_raw
 
-        elif delta < -180:
-            offset += 360
+        while delta > 180:
+            current -= 360
+            delta -= 360
 
-        result.append(degrees[i] + offset)
+        while delta < -180:
+            current += 360
+            delta += 360
+
+        # 使用前一個已展開的相位
+        result.append(result[-1] + delta)
 
     return result
-
 
 # ============================================================
 # 4. AC ANALYSIS
@@ -386,27 +407,22 @@ def analyze_ac(file_path):
 # 5. LOOP GAIN ANALYSIS
 # ============================================================
 
+
 def analyze_loop_gain(file_path):
     """
-    Calculate unity gain frequency and phase margin
-    from complex loop gain data.
+    Analyze complex loop gain.
 
-    Expected columns:
+    Expected data:
         frequency, real(loopgain), imag(loopgain)
 
-    Example ngspice command:
-        wrdata loopgain.csv real(v(loopgain)) imag(v(loopgain))
-
-    IMPORTANT:
-        The testbench must produce the actual return ratio
-        using a correct loop-break/injection method.
-
-        Feedback polarity and return-ratio sign convention
-        must be confirmed before trusting phase margin.
+    Returns:
+        UGB
+        Phase Margin
+        All unity gain crossings
+        Multiple crossing warning
     """
 
     data = read_wrdata(file_path)
-
     headers = data["headers"]
 
     frequency_index = find_column(
@@ -432,15 +448,23 @@ def analyze_loop_gain(file_path):
         ]
     )
 
-    # Typical wrdata format:
-    # frequency, real(vector), imag(vector)
-    if frequency_index is None and len(headers) >= 3:
+    # Standard three-column wrdata fallback.
+    if (
+        frequency_index is None
+        and len(headers) >= 3
+    ):
         frequency_index = 0
 
-    if real_index is None and len(headers) >= 3:
+    if (
+        real_index is None
+        and len(headers) >= 3
+    ):
         real_index = 1
 
-    if imag_index is None and len(headers) >= 3:
+    if (
+        imag_index is None
+        and len(headers) >= 3
+    ):
         imag_index = 2
 
     if None in (
@@ -449,7 +473,7 @@ def analyze_loop_gain(file_path):
         imag_index
     ):
         raise ValueError(
-            "Loop gain data requires frequency, real and imaginary columns."
+            "Loop gain requires frequency, real and imaginary columns."
         )
 
     points = []
@@ -463,36 +487,50 @@ def analyze_loop_gain(file_path):
         if frequency <= 0:
             continue
 
-        magnitude = math.sqrt(
-            real * real + imag * imag
-        )
+        magnitude = math.hypot(real, imag)
 
         if magnitude <= EPSILON:
             continue
 
-        gain_db = 20 * math.log10(magnitude)
+        gain_db = 20.0 * math.log10(magnitude)
 
         phase_deg = math.degrees(
             math.atan2(imag, real)
         )
 
-        points.append((
-            frequency,
-            gain_db,
-            phase_deg
-        ))
+        points.append({
+            "frequency": frequency,
+            "gain_db": gain_db,
+            "phase_deg": phase_deg
+        })
 
-    points.sort(key=lambda x: x[0])
+    points.sort(
+        key=lambda p: p["frequency"]
+    )
 
     if len(points) < 2:
         raise ValueError(
             "Insufficient loop gain data."
         )
 
-    frequency = [p[0] for p in points]
-    gain_db = [p[1] for p in points]
-    phase = unwrap_phase([p[2] for p in points])
+    frequency = [
+        p["frequency"]
+        for p in points
+    ]
 
+    gain_db = [
+        p["gain_db"]
+        for p in points
+    ]
+
+    raw_phase = [
+        p["phase_deg"]
+        for p in points
+    ]
+
+    phase = unwrap_phase(raw_phase)
+
+    # Find unity gain crossings.
     crossings = find_crossings(
         frequency,
         gain_db,
@@ -506,8 +544,9 @@ def analyze_loop_gain(file_path):
             "gain_db_max": max(gain_db),
             "gain_db_min": min(gain_db),
             "unity_crossings": [],
+            "multiple_crossings": False,
             "data_points": len(points),
-            "status": "NOT VERIFIED",
+            "status": "NOT_VERIFIED",
             "message": "No 0 dB unity gain crossing found."
         }
 
@@ -551,31 +590,39 @@ def analyze_loop_gain(file_path):
         return {
             "ugb_hz": None,
             "phase_margin_deg": None,
-            "status": "NOT VERIFIED",
+            "unity_crossings": [],
+            "multiple_crossings": False,
+            "status": "NOT_VERIFIED",
             "message": "Unable to interpolate phase at unity crossing."
         }
 
-    # First descending crossing is normally the primary
-    # unity gain crossing for a conventional stable loop.
-    # Multiple crossings must be reviewed separately.
+    # Primary crossing: first crossing in frequency order.
     primary = crossing_results[0]
 
     return {
         "ugb_hz": primary["frequency_hz"],
         "phase_margin_deg": primary["phase_margin_deg"],
         "phase_at_ugb_deg": primary["phase_deg"],
+
         "gain_db_max": max(gain_db),
         "gain_db_min": min(gain_db),
+
         "unity_crossings": crossing_results,
+
+        "multiple_crossings": (
+            len(crossing_results) > 1
+        ),
+
         "data_points": len(points),
+
         "status": "CALCULATED",
+
         "note": (
-            "Calculated from complex loop gain. "
-            "Confirm feedback polarity, loop-break method, "
-            "and all unity crossings before sign-off."
+            "PM calculated using 180 + phase at unity crossing. "
+            "Confirm return-ratio polarity and loop-break method. "
+            "Multiple crossings require engineering stability review."
         )
     }
-
 
 # ============================================================
 # 6. TRANSIENT ANALYSIS
@@ -1075,7 +1122,26 @@ def parse_ngspice_result(
 
         return result
 
-    run_dir = Path(run_dir_value)
+run_dir = Path(run_dir_value)
+
+if not run_dir.is_absolute():
+
+    root_candidate = ROOT / run_dir
+    cwd_candidate = Path.cwd() / run_dir
+
+    if root_candidate.exists():
+        run_dir = root_candidate
+
+    elif cwd_candidate.exists():
+        run_dir = cwd_candidate
+
+if not run_dir.exists():
+
+    result["errors"].append(
+        f"Simulation directory not found: {run_dir}"
+    )
+
+    return result
 
     if not run_dir.exists():
 
