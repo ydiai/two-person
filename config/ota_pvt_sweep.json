@@ -1,1 +1,58 @@
+{
+  "project_id": "ANA",
+  "task_id": "A01",
+  "netlist_template": "templates/ota_loopgain.cir.tpl",
+  "output_dir": "reports/ota_pvt",
+  "ngspice_executable": "ngspice",
+  "timeout_seconds": 120,
+
+  "specifications": {
+    "phase_margin_deg_min": 60.0,
+    "ugb_hz_min": 20000000
+  },
+
+  "corners": [
+    {
+      "name": "TT",
+      "model_file": "pdk/models/mos_tt.lib",
+      "model_section": "TT"
+    },
+    {
+      "name": "SS",
+      "model_file": "pdk/models/mos_ss.lib",
+      "model_section": "SS"
+    },
+    {
+      "name": "FF",
+      "model_file": "pdk/models/mos_ff.lib",
+      "model_section": "FF"
+    }
+  ],
+
+  "vdd_conditions": [
+    {
+      "name": "MIN",
+      "voltage_v": 1.62
+    },
+    {
+      "name": "NOM",
+      "voltage_v": 1.80
+    },
+    {
+      "name": "MAX",
+      "voltage_v": 1.98
+    }
+  ],
+
+  "cload_conditions": [
+    {
+      "name": "MIN",
+      "capacitance_f": 1e-12
+    },
+    {
+      "name": "MAX",
+      "capacitance_f": 5e-12
+    }
+  ]
+}
 
