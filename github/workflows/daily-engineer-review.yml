@@ -1,0 +1,32 @@
+name: Daily Engineer Execution & Review
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 9 * * 1-5" # 17:00 Asia/Taipei, weekdays
+permissions:
+  contents: write
+concurrency:
+  group: ic-agent-state
+  cancel-in-progress: false
+jobs:
+  execute-review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run engineer execution and manager review
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+        run: python -m ic_agent execute
+      - name: Commit report and state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/state.json reports/
+          git diff --cached --quiet || git commit -m "chore(agent): engineer EOD report and manager review"
+          git push
