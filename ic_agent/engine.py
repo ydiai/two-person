@@ -2,7 +2,7 @@ from copy import deepcopy
 from datetime import date, timedelta
 import random
 from .config import DATA, REPORTS, today, now, load_json, save_json
-from .llm import manager_summary
+from .llm import call_groq, manager_summary
 
 STATE_PATH = DATA / "state.json"
 PROJECT_PATH = DATA / "projects.json"
