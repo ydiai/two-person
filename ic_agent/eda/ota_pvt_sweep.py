@@ -267,26 +267,16 @@ def build_model_directive(
 # NETLIST RENDERING
 # ============================================================
 
+
 def render_netlist(
-    template_path: Path,
-    output_path: Path,
-    run_id: str,
-    model_directive: str,
-    vdd: float,
-    cload: float,
-) -> None:
-    """
-    Render the SPICE template.
-
-    Supported placeholders:
-
-    ${RUN_ID}
-    ${MODEL_DIRECTIVE}
-    ${VDD}
-    ${CLOAD}
-    ${OUTPUT_FILE}
-    """
-
+    template_path,
+    output_path,
+    run_id,
+    model_directive,
+    vdd,
+    cload,
+    temperature_c=25,
+):
     template_text = template_path.read_text(
         encoding="utf-8"
     )
@@ -298,6 +288,7 @@ def render_netlist(
         "MODEL_DIRECTIVE": model_directive,
         "VDD": f"{float(vdd):.12g}",
         "CLOAD": f"{float(cload):.12g}",
+        "TEMP_C": f"{float(temperature_c):.12g}",
         "OUTPUT_FILE": "loopgain.csv",
     })
 
@@ -305,7 +296,6 @@ def render_netlist(
         rendered,
         encoding="utf-8",
     )
-
 
 # ============================================================
 # METRIC EXTRACTION
@@ -613,6 +603,7 @@ def run_one(
             model_directive=model_directive,
             vdd=float(vdd["voltage_v"]),
             cload=float(cload["capacitance_f"]),
+            temperature_c=config.get("temperature_c", 25),
         )
 
         # ----------------------------------------------------
