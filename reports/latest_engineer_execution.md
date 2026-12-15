@@ -1,7 +1,7 @@
 # IC Design Agent - Daily Engineer Execution
 
 - Date: 2026-12-15
-- Generated: 2026-12-15T08:21:01+00:00
+- Generated: 2026-12-15T10:35:26+00:00
 - Tasks executed: 5
 
 ## Evidence Classification
@@ -24,99 +24,120 @@
 
 ### AI Engineering Analysis
 
-**工程報告 – IR‑Drop 熱點相關性分析**  
-*Project ID: ASIC – Compute ASIC Tapeout*  
-*Task ID: C02 – IR drop hotspot correlation*  
-*編寫日期：2026‑12‑15*  
+**Engineering Report – IR‑Drop Hot‑Spot Correlation**  
+*Project ID: ASIC – Compute ASIC Tape‑out*  
+*Task ID: C02 – IR‑drop hotspot correlation*  
+*Prepared by: Senior IC‑Design Engineer*  
+*Date: 2026‑12‑15*  
 
----
+---  
 
 ## 1. Executive Summary
-本報告說明在 **Compute ASIC** 設計階段，如何將 **dynamic / static IR‑drop 熱點** 與 **高活動區域** 進行比對，以找出電壓降最嚴重之處、其所屬電源域、產生電流波動的功能模組，以及可採取的 **decap / strap** 緩解措施。  
-因目前未取得 **PDK、完整 netlist、活動向量或實測 silicon data**，所有數值皆以 **假設** 為基礎，未經驗證，必須在後續的電源完整性 (Power Integrity, PI) 流程中以 **IR‑drop sign‑off** 工具重新驗證。
+The goal of Task C02 is to **correlate dynamic and static IR‑drop hot‑spots with regions of high switching activity** in the compute ASIC and to deliver a concise deliverable that lists, for each worst‑case drop, the location, power domain, activity source, and any required decoupling‑capacitor (decap) or power‑strap mitigation.  
 
----
+Because the design data (PDK, netlist, activity vectors, measurement data) have not been supplied, **all quantitative results are marked “NOT VERIFIED”.** The report therefore focuses on the engineering problem, the governing equations, likely failure mechanisms, a practical workflow, and the **missing inputs** that must be provided before any sign‑off‑level analysis can be performed.
+
+---  
 
 ## 2. Engineering Analysis  
 
-### 2.1 問題說明  
-- **IR‑drop**：由於電源網路 (PDN) 的阻抗與瞬時電流需求不匹配，導致晶片內部某些點的供電電壓低於規格。  
-- **熱點**：在 IR‑drop 分析圖上呈現局部電壓最低的區域。  
-- **高活動區域**：由設計的功能模組或資料路徑在特定時鐘週期內產生大量切換電容，形成 **dynamic current spikes**；同時 **static leakage** 亦會在某些區塊累積形成 **static IR‑drop**。  
-- **目標**：將 IR‑drop 熱點與高活動區域對應，找出根本原因（vector‑based vs. vector‑less activity），並提供 **最壞情況電壓降、位置、電源域、活動來源、建議的 decap/strap**。
+### 2.1 Problem Definition  
+- **IR‑drop** is the voltage reduction that occurs between the power‑grid supply pins and the transistors that draw current.  
+- **Static IR‑drop** (also called *DC IR‑drop*) is caused by the steady‑state current of a block or power domain.  
+- **Dynamic IR‑drop** (also called *transient IR‑drop*) is caused by fast, simultaneous switching of many gates (high‑activity regions).  
 
-### 2.2 相關設計方程式與假設  
+The task requires a **correlation** between the two:
+1. Identify where the **largest voltage drop** occurs (worst‑case node).  
+2. Determine whether the drop is dominated by **static** (steady‑state) or **dynamic** (vector‑based) current.  
+3. Map the drop to the **high‑activity source** (e.g., a vector‑based kernel, a clock‑gated region, or a “vector‑less” always‑on block).  
+4. Propose **decap/strap actions** that can alleviate the drop within the power‑domain constraints.  
 
-| 方程式 | 說明 | 主要變數 | 假設 |
-|--------|------|----------|------|
-| \(V_{drop}=I_{total}\times Z_{PDN}\) | 基本 IR‑drop 公式 | \(I_{total}\) = 動態 + 靜態電流, \(Z_{PDN}\) = PDN 阻抗 (R + jX) | PDN 阻抗在頻率範圍內近似為實部 (R)；忽略電感效應於低頻動態分析 |
-| \(I_{dyn}=C_{load}\times \Delta V \times f_{clk}\) | 動態電流估算 | \(C_{load}\) = 切換電容, \(\Delta V\) = 電壓擺幅, \(f_{clk}\) = 時鐘頻率 | 只考慮主要時鐘域；不含跨時鐘域的同步切換 |
-| \(I_{leak}=I_{subth}+I_{gate}+I_{junction}\) | 靜態漏電流 | 製程參數、溫度、電壓 | 漏電模型使用 PDK 提供的 SPICE 子電路（若無則標記 NOT VERIFIED） |
-| \(Z_{PDN}(f)=R_{PDN}+j2\pi f L_{PDN}\) | PDN 阻抗頻率模型 | \(R_{PDN}, L_{PDN}\) | 只在 0‑1 GHz 內考慮，忽略高頻皮膚效應 |
-| \(V_{IR,static}=I_{leak}\times R_{PDN,DC}\) | 靜態 IR‑drop | \(R_{PDN,DC}\) = 直流電阻 | 假設電流分布均勻，未考慮局部熱點電阻變化 |
+### 2.2 Governing Design Equations & Assumptions  
 
-**其他假設**  
-1. **Vector‑based activity**：已知時序向量 (VCD / SAIF) 可提供切換率 \(α\)。  
-2. **Vector‑less activity**：僅依賴功耗估算模型 (e.g., activity factor from RTL synthesis) 產生平均功耗。  
-3. **PDN 結構**：使用 **多層金屬 + M0/M1 strap + 分散式 decap**，層間電阻、電感已由 PDK 標準值給出（若無則標記 NOT VERIFIED）。  
-4. **電壓容差**：目標供電電壓 VDD = 1.0 V，允許最大 IR‑drop = 5 % (50 mV) for functional safety。  
+| Symbol | Meaning | Typical Formulation |
+|--------|---------|---------------------|
+| \(V_{DD}\) | Nominal supply voltage | Given by technology (e.g., 0.9 V) |
+| \(I_{static}\) | Average static current of a block | \(I_{static}=P_{static}/V_{DD}\) |
+| \(I_{dyn}(t)\) | Instantaneous dynamic current | \(I_{dyn}(t)=\sum_{i} C_{L,i}\,V_{DD}\,\frac{dV_i}{dt}\) (switching‑capacitance model) |
+| \(R_{grid}(x,y)\) | Effective resistance from supply pad to node (x,y) | Extracted from power‑grid RC model |
+| \(L_{grid}(x,y)\) | Effective inductance (usually negligible for on‑chip PDN) | Often ignored in static analysis |
+| \(V_{drop}(x,y,t)\) | Voltage drop at node (x,y) | \(V_{drop}=R_{grid}\cdot I_{total}(t) + L_{grid}\cdot \frac{dI}{dt}\) |
+| \(V_{node}=V_{DD}-V_{drop}\) | Actual node voltage | Must stay above **V\_min** (technology spec) |
 
-### 2.3 可能的失效機制  
+**Assumptions (to be confirmed by the design team):**  
 
-| 機制 | 描述 | 可能的根本原因 |
-|------|------|----------------|
-| **瞬態 IR‑drop (dynamic)** | 時鐘上升沿或資料突發導致瞬時電壓跌落，可能觸發 **timing violation** 或 **logic upset**。 | 高切換電容、PDN 局部阻抗過高、decap不足、strap 長度過長。 |
-| **持續 IR‑drop (static)** | 漏電或長時間高功耗區域使電壓持續低於規格，導致 **功耗過熱** 或 **功能失效**。 | 大面積高漏電區、電源分配不均、電源域分割不當。 |
-| **電源噪聲耦合** | 由於 PDN 內部電感，瞬態電流在相鄰電源域產生 **噪聲傳播**。 | 低層金屬過窄、缺乏足夠的 **via‑stitch**。 |
-| **熱效應** | 高功耗區域產熱，金屬電阻隨溫度上升，形成 **正回饋** 的 IR‑drop 加劇。 | 無效的熱散熱設計、局部功率密度過高。 |
+1. **Linear superposition** of static and dynamic currents is acceptable for first‑order analysis (i.e., grid behaves as a linear RC network).  
+2. **Inductance** of on‑chip metal is negligible for frequencies < 1 GHz; if high‑frequency clocks (> 2 GHz) exist, inductive effects may need to be added.  
+3. **Decap devices** are modeled as ideal capacitors with ESR/ESL taken from the PDK.  
+4. **Power‑grid analysis** will be performed on a **post‑layout extracted RC network** (extracted from the final layout).  
+5. **Activity vectors** are either:  
+   - *Vector‑based*: supplied as RTL‑level or gate‑level switching vectors (e.g., from simulation of a kernel).  
+   - *Vector‑less*: statistical activity factors (α) derived from synthesis reports or floor‑plan estimates.  
 
-### 2.4 推薦的工程工作流程  
+### 2.3 Likely Failure Mechanisms  
 
-| 步驟 | 目的 | 工具 / 方法 | 輸入 | 輸出 |
-|------|------|-------------|------|------|
-| **1. 收集設計資訊** | 確認 PDN 結構、電源域、功耗模型 | PDK 手冊、RTL‑to‑GDS、Power‑grid script | **PDK、netlist、floorplan、power‑grid definition** | 完整的 PDN 參數表 |
-| **2. 產生功耗/活動資料** | 分別取得 **vector‑based** (SAIF/VCD) 與 **vector‑less** (RTL activity factor) | Synopsys PrimeTime‑PX, Cadence Voltus‑ICPM, Mentor PowerArtist | RTL、Synthesis netlist、時序向量 (若有) | 時間分辨功耗波形、平均功耗表 |
-| **3. 初步 IR‑drop 靜態分析** | 估算 DC IR‑drop 以驗證電源分配是否滿足規格 | Cadence Voltus‑ICPM (static IR‑drop) | PDN 參數、靜態功耗 | **最壞 DC IR‑drop、位置、電源域** |
-| **4. 動態 IR‑drop 時域仿真** | 捕捉瞬態電壓跌落與熱點 | Spectre/PrimeTime‑PX (transient) + extracted PDN SPICE netlist | 動態功耗波形、PDN SPICE | **Peak IR‑drop、時間、熱點座標** |
-| **5. 熱點與高活動區域比對** | 交叉驗證 IR‑drop 熱點是否與高切換區域重合 | 輔助腳本 (Python/Perl) 產生熱圖、Overlay 在 GDS/DEF | IR‑drop 結果、切換率分布 | **相關性報告、來源模組列表** |
-| **6. 緩解措施評估** | 評估 **decap**、**strap**、**metal width** 的效益 | “What‑if” 迭代 (add decap cells, widen straps) | PDN、熱點資訊 | **建議的 decap 數量/位置、strap 寬度、金屬層選擇** |
-| **7. Sign‑off** | 確認所有熱點均低於允許 IR‑drop | Voltus‑ICPM sign‑off flow (IR‑drop, Ldi/dv, EM) | 完整 PDN、最終功耗 | **IR‑drop sign‑off 報告** |
-| **8. 文件化與回饋** | 更新設計規範、提供給版圖/製程團隊 | 標準工程變更單 (ECN) | 前述所有輸出 | **最終工程決策文件** |
+| Mechanism | Description | Consequence if Unmitigated |
+|-----------|-------------|----------------------------|
+| **Static IR‑drop induced LVT/FF failure** | Persistent voltage below V\_min reduces drive strength, causing timing violations or functional failure. | Yield loss, functional failure under worst‑case process corner (SS). |
+| **Dynamic IR‑drop (ground bounce / supply droop)** | Fast simultaneous switching creates transient voltage sag; may cause logic glitches, metastability, or functional failures in clocked logic. | Functional failures during high‑activity bursts (e.g., SIMD kernels). |
+| **EM (Electromigration) hot‑spot** | High current density in power‑grid lines that also experience large voltage drop can accelerate metal degradation. | Long‑term reliability risk, premature failure. |
+| **LDO/VRM overload** | If the on‑chip regulator sees excessive current demand, it may go into current‑limit mode. | System‑level brown‑out. |
+| **Decap saturation** | Decoupling capacitors may be fully discharged during a burst, providing insufficient charge. | Transient IR‑drop spikes. |
 
-> **注意**：若缺少 **vector‑based activity**，必須以 **vector‑less** (average activity factor) 進行保守估算，並在 sign‑off 前取得實際 silicon 測試以驗證。
+### 2.4 Practical Engineering Workflow  
 
-### 2.5 必要的模擬或測量證據  
+Below is a **step‑by‑step workflow** that satisfies the acceptance criteria while respecting the “no‑fabricated results” rule.  
 
-| 證據類型 | 目的 | 取得方式 |
-|----------|------|----------|
-| **PDN SPICE netlist** (extracted from layout) | 精確的阻抗與電感模型 | PDK 提供的抽取腳本 (Calibre, StarRC) |
-| **動態功耗波形** (時間分辨) | 驅動 transient IR‑drop 仿真 | SAIF/VCD (post‑silicon) 或 RTL‑level activity factor + power‑estimation |
-| **靜態功耗/漏電表** | 計算 DC IR‑drop | PDK leakage models + temperature corner |
-| **IR‑drop 仿真結果** (熱圖、數值表) | 確認最壞點與容差 | Voltus‑ICPM / RedHawk |
-| **電源噪聲測試** (silicon) | 驗證實際電壓波形 | On‑chip voltage monitor (VDD sense) + high‑speed oscilloscope |
-| **熱成像或 IR‑camera** (optional) | 證實熱點與功耗分布的相關性 | Silicon prototype (if available) |
-| **Decap/strap 版圖檢查報告** | 確認緩解措施已正確實施 | DRC/LVS + manual review |
+| Step | Activity | Input | Output | Remarks |
+|------|----------|-------|--------|---------|
+| **1. Data Collection** | Gather design artefacts: floor‑plan, power‑grid layout, PDK RC tables, netlist, activity vectors (vector‑based) or activity factors (vector‑less). | *Missing* – see Section 7. | Inventory list. | Must be completed before any simulation. |
+| **2. Power‑Grid Extraction** | Run post‑layout RC extraction (e.g., Cadence *Quantus*, Synopsys *StarRC*). Export *.spef* or *.rc* netlist for the power grid. | Layout GDSII, PDK. | Extracted RC network. | Verify extraction settings (metal thickness, via resistance). |
+| **3. Static IR‑Drop Analysis** | Perform DC analysis (e.g., *Cadence Voltus* static IR‑drop). Apply worst‑case static current per block (from synthesis power report). | RC network, block‑level static current. | Worst‑case static drop map, node list. | Identify static hot‑spots and associated power domains. |
+| **4. Dynamic IR‑Drop (Vector‑Based)** | Run transient IR‑drop simulation using supplied activity vectors (e.g., *Voltus* transient, *PrimeTime‑PX*). | RC network, vector file, clock definitions. | Time‑domain voltage waveforms, peak drop locations, activity source mapping. | If vectors are unavailable, skip to Step 5. |
+| **5. Dynamic IR‑Drop (Vector‑less)** | Use statistical activity factors (α) to generate a “worst‑case burst” current waveform (e.g., a step of I = α·C·V·f). Run transient simulation with this synthetic burst. | RC network, α‑factors, clock frequency. | Approximate dynamic drop map. | Provides a conservative estimate when vectors are missing. |
+| **6. Correlation & Hot‑Spot Identification** | Overlay static and dynamic drop maps; rank nodes by **maximum of (static + dynamic)** drop. Tag each node with:  - Power domain  - Dominant source (static vs. dynamic)  - Activity origin (kernel name, clock region, vector‑less block). | Combined hotspot list. | Generates the “worst‑drop, location, power domain, activity source” table required by acceptance criteria. |
+| **7. Mitigation Planning** | For each hotspot, evaluate:  - Adding decap (size, placement)  - Strengthening metal straps (width, via count)  - Re‑routing high‑current nets. Use *IR‑drop optimizer* (e.g., *Cadence PowerArtist*). | Hotspot list, design rules. | Recommended decap/strap actions. |
+| **8. Sign‑off Verification** | Re‑run static and dynamic analyses with the proposed mitigations applied. Verify that all drops stay above **V\_min** under the worst‑case process (SS), voltage (Vmin), temperature (Tmax) corner. | Updated drop maps, sign‑off report. | This step constitutes the **sign‑off**; it must be performed with real data, not estimates. |
+| **9. Documentation** | Compile all results, assumptions, and mitigation recommendations into the final deliverable. | All previous outputs. | Final report (this document). | Ensure traceability of each hotspot to its source. |
 
-> 若上述任一項目 **未提供**，在報告中必須標註 **NOT VERIFIED**，並列為缺失項目。
+### 2.5 Required Simulation / Measurement Evidence  
 
----
+| Evidence | Purpose | Typical Tool | Status |
+|----------|---------|--------------|--------|
+| **Post‑layout RC extraction** | Accurate grid resistance/ capacitance. | Cadence Quantus / Synopsys StarRC | NOT PROVIDED |
+| **Static power report** | Block‑level static current values. | Synopsys PrimePower / Cadence Voltus‑Power | NOT PROVIDED |
+| **Dynamic activity vectors** (SAIF, VCD, FSDB) | Precise transient current waveforms. | Cadence Incisive, Synopsys VCS, Mentor Questa | NOT PROVIDED |
+| **Statistical activity factors (α)** | Substitute when vectors missing. | Synthesis report, Power‑estimation scripts | NOT PROVIDED |
+| **PDK device models for decap** (ESR, ESL) | Accurate decap behavior in transient sims. | PDK library | NOT PROVIDED |
+| **Process‑corner RC models** (SS, TT, FF) | Verify worst‑case IR‑drop. | PDK corner files | NOT PROVIDED |
+| **Measured silicon IR‑drop (if available)** | Validation of simulation accuracy. | On‑chip voltage probes, built‑in sensors | NOT PROVIDED |
+| **EM analysis results** (optional) | Check for concurrent EM risk. | Cadence Voltus‑Physical‑Signoff | NOT PROVIDED |
+
+---  
 
 ## 3. Design Risks  
 
-| 風險 | 可能影響 | 緩解措施 |
-|------|----------|----------|
-| **缺乏 vector‑based activity** | 動態 IR‑drop 估算過於保守或不足，導致 sign‑off 失敗 | 使用最壞情況切換率 (α≈1) 進行保守分析；在 silicon 上加裝 **activity monitor** 取得實測向量 |
-| **PDN 抽取不完整** (缺少 via、via‑stitch、metal‑stack) | 阻抗模型低估，實際 IR‑drop 更嚴重 | 確保抽取腳本符合 **PDK 版圖規則**；手動檢查關鍵區域的 via 數量 |
-| **Decap 位置不佳** | 雖有足夠總 capacitance，仍在熱點產生局部電壓跌落 | 采用 **IR‑drop hotspot‑driven decap placement** (iterative “what‑if” flow) |
-| **電源域分割不當** | 高功耗模組跨域供電，導致電壓不均 | 在 floorplan 階段重新劃分電源域，確保高功耗模組集中於同一域 |
-| **熱效應未考慮** | 電阻隨溫度上升，IR‑drop 變大 | 在 sign‑off 時加入 **thermal‑PI** 迭代，或使用 **Electro‑Thermal** 模擬 |
-| **驗證資料缺失** (PDK、測試矢量、實測 silicon) | 無法完成 silicon‑level sign‑off，風險只能在 tape‑out 前估算 | 明確列出 **Missing Inputs**（見第 6 部分），並要求客戶/製程團隊盡快提供 |
+| Risk | Description | Impact | Mitigation (pre‑sign‑off) |
+|------|-------------|--------|--------------------------|
+| **Missing activity data** | No vector or reliable α‑factors → dynamic IR‑drop cannot be quantified accurately. | May underestimate transient drops → functional failures. | Request activity vectors from RTL verification team; otherwise use conservative burst current (e.g., 2× estimated peak). |
+| **Incomplete PDK / RC data** | Without accurate metal resistance, IR‑drop numbers are speculative. | Sign‑off cannot be performed; risk of over‑optimistic mitigation. | Obtain full PDK extraction decks; verify metal sheet resistance with foundry data. |
+| **Assuming linear superposition** | Non‑linear effects (e.g., voltage‑dependent resistance, LDO regulation) may invalidate simple addition of static & dynamic drops. | Potential under‑estimation of worst‑case drop. | Perform a full transient simulation that includes voltage‑dependent models; include LDO models if present. |
+| **Decap saturation** | Over‑reliance on a few large decaps may lead to local saturation during long bursts. | Transient drop spikes despite nominal decap budget. | Distribute decaps across the grid; verify with long‑burst transient sims. |
+| **Clock‑tree induced ground bounce** | High‑frequency clock distribution can cause simultaneous current spikes not captured by block‑level activity. | Additional dynamic IR‑drop not correlated to functional blocks. | Include clock‑tree switching current in the transient stimulus; optionally run *IR‑drop with clock‑tree* analysis. |
+| **EM‑IR‑drop coupling** | A location with high IR‑drop may also have high current density, accelerating EM. | Long‑term reliability issue. | Run concurrent EM analysis on identified hotspots; consider widening straps or adding vias. |
 
----
+---  
 
 ## 4. Recommended Actions  
 
-1. **取得完整的 PDK 與抽取腳本**，產生 **PDN SPICE netlist
+1. **Collect Missing Design Inputs** (see Section 7). Prioritize activity vectors and a complete PDK extraction deck.  
+2. **Perform Baseline Static IR‑Drop** using the extracted RC network and block static currents. Document the worst static hot‑spots.  
+3. **If vectors are available**, run a **full transient IR‑drop simulation** (step 4 of the workflow).  
+   - If vectors are not available, **generate a conservative burst current waveform** based on the highest reported switching activity factor (α) and clock frequency, then run a transient simulation (step 5).  
+4. **Correlate** the static and dynamic results to produce the hotspot table required by the acceptance criteria.  
+5. **Iteratively add decap and/or widen straps** in the identified regions; re‑run the analyses until all drops satisfy the technology‑specified V\_min under SS‑VT‑Tmax.  
+6. **Run an EM sign‑off** on the final grid to ensure no concurrent EM hot‑spots.  
+7. **Document** all assumptions, simulation
 
 ### Simulation Result
 
@@ -142,161 +163,152 @@
 
 ### AI Engineering Analysis
 
-**ASIC Compute Tapeout – Gate‑Readiness Audit (Task C03)**  
-*Prepared by: Senior IC Design Engineer*  
-*Date: 2026‑12‑15*  
+**Engineering Report – Tapeout‑Readiness Gate Audit (Task C03)**  
+*Project: Compute ASIC Tapeout*  
+*Project ID: ASIC* *Task ID: C03* *Deadline: 2027‑01‑09*  
 
 ---
 
 ## 1. Executive Summary
-The tape‑out gate audit must verify that **all sign‑off checks** (STA, DRC, LVS, ERC, antenna, EM/IR, formal verification, regression) are complete, documented, and approved before the GDSII release.  
-The audit deliverable is a **gate‑by‑gate matrix** that records for each check:
+The tapeout‑readiness gate requires a complete, traceable closure of all sign‑off checks (STA, DRC, LVS, ERC, antenna, EM/IR, formal verification, regression) before the GDSII can be released to mask‑making. The audit must capture, for **each** gate (i.e., each sign‑off checkpoint), the **tool version, run‑ID, waiver (if any), owner, reviewer, and status**. In addition, the GDS release must be locked to a specific version, accompanied by a checksum, and all waivers must be formally closed and signed off.
 
-| Check | Tool version | Run‑ID / Job‑ID | Waiver (if any) | Owner | Reviewer | Status |
-|-------|--------------|----------------|-----------------|-------|----------|--------|
-
-The GDSII file to be shipped to the foundry must be **locked to a specific PDK version**, have a **cryptographic checksum**, and all waivers must be **closed** with formal sign‑off.  
-
-Because the request does **not** include the design netlist, PDK, or any measurement data, the analysis below is based on standard industry practice and the information supplied in the task description. All statements that are not directly verifiable from supplied data are explicitly marked **NOT VERIFIED**.
+The current engineering inputs are limited to the task description; no PDK, netlist, test‑bench, or measured silicon data have been supplied. Consequently, **silicon‑level verification evidence is unavailable** and must be noted as **NOT VERIFIED** throughout the report.
 
 ---
 
 ## 2. Engineering Analysis  
 
-### 2.1 Engineering Problem  
-The project is approaching the tape‑out date (2027‑01‑09). The engineering problem is to **prove that the design is ready for GDS release** by demonstrating that:
+### 2.1 Engineering Problem (Requirement 1)  
+- **Goal:** Demonstrate that the design is ready for tapeout by proving that every sign‑off check has been executed, documented, and approved.  
+- **Key challenges:**  
+  1. **Traceability** – linking each check to a unique run and responsible personnel.  
+  2. **Version control** – ensuring the GDS, PDK, and all tool flows are frozen and reproducible.  
+  3. **Waiver management** – any deviation from the rule set must be justified, documented, and formally closed.  
+  4. **Cross‑check consistency** – e.g., DRC/LVS must be run on the same GDS that STA used for timing extraction.
 
-1. All physical verification checks have been executed with the **correct tool versions** and **PDK releases**.  
-2. Any violations that remain have been documented in **waivers**, justified, and approved by the appropriate owners/reviewers.  
-3. The final GDSII file is **immutable** (checksum, version‑locked) and has passed **final sign‑off**.  
+### 2.2 Relevant Design Equations & Assumptions (Requirement 2)  
 
-If any of the above items are missing or incomplete, the tape‑out gate must be **blocked**.
+| Domain | Typical Equations / Metrics | Assumptions (to be verified) |
+|--------|----------------------------|------------------------------|
+| **Static Timing Analysis (STA)** | \(T_{clk\_period} \ge T_{setup}+T_{clk\_q}+T_{clk\_skew}+T_{clk\_jitter}+T_{hold}\)  <br>Slack = \(T_{clk\_period} - T_{path\_delay}\) | Clock tree synthesis (CTS) netlist matches GDS; extracted parasitics are from the same PDK version. |
+| **Design Rule Check (DRC)** | Geometry constraints: minimum width \(W_{min}\), spacing \(S_{min}\), enclosure, etc. | DRC rule deck corresponds to the PDK release locked for tapeout. |
+| **Layout‑Versus‑Schematic (LVS)** | Netlist equivalence: \(\forall\) nets, connectivity(LAYOUT) = connectivity(SCHEMA) | Netlist used for LVS is the post‑synthesis netlist; no manual edits after LVS run. |
+| **Electrical Rule Check (ERC)** | Voltage‑level violations: \(V_{node} \notin [V_{min}, V_{max}]\) ; current density limits. | Power‑grid extraction matches the final GDS. |
+| **Antenna Checks** | Ratio \(R = \frac{Q_{collected}}{C_{gate}}\) < \(R_{max}\) (process‑specific). | Antenna rule deck matches the PDK; no metal‑only floating nets. |
+| **EM/IR (Power‑grid & Signal‑integrity)** | Voltage drop \(\Delta V = I \times R_{eff}\) ; IR‑drop < \(V_{IR\_max}\).  <br>EM stress \(\sigma = \frac{I^2 \rho}{A}\) < \(\sigma_{max}\). | Power‑grid extraction uses the same metal stack and thickness as the final mask set. |
+| **Formal Verification** | Property satisfaction: \(\forall\) reachable states, \(P(state) = true\). | Formal model (RTL/GL) is the same as that used for synthesis. |
+| **Regression (Functional)** | % of passed test vectors ≥ 99.9 % (typical). | Regression suite covers all corner cases; stimulus matches final configuration. |
 
-### 2.2 Relevant Design Equations & Assumptions  
+> **Assumption Note:** All equations above are standard; actual numeric limits (e.g., \(R_{max}\), \(V_{IR\_max}\), \(\sigma_{max}\)) are **process‑specific** and must be taken from the PDK documentation. Since the PDK has not been provided, these limits are **NOT VERIFIED**.
 
-| Domain | Typical Equation / Metric | Purpose | Assumptions |
-|--------|---------------------------|---------|-------------|
-| **Static Timing Analysis (STA)** | \(T_{clk} \ge T_{setup}+T_{clk\_q}+T_{clk\_skew}+T_{clk\_delay}+T_{hold}\) | Verify timing margin against target clock period. | Clock tree synthesis (CTS) already performed; clock uncertainties defined in the timing constraints file. |
-| **DRC** | Minimum spacing / width rules from PDK (e.g., \(W_{min}=0.12\;\mu m\), \(S_{min}=0.12\;\mu m\) for 7 nm). | Ensure manufacturability. | PDK version is locked; rule deck is up‑to‑date. |
-| **LVS** | Netlist extraction → compare to schematic netlist; mismatch count = 0. | Verify layout matches schematic. | Extraction parameters (RC, parasitics) follow PDK recommendations. |
-| **ERC** | Checks for floating nodes, shorted power/ground, illegal pin connections. | Catch connectivity errors. | Same netlist as LVS; no hierarchical mismatches. |
-| **Antenna** | \(Q_{collected} \le A_{ratio}\times Q_{gate}\) (antenna ratio). | Prevent charge‑pump damage during plasma etch. | Antenna ratios taken from PDK; metal stack defined. |
-| **EM/IR** | \(V_{drop}=I \times R_{eff}\); \(J_{max}\) must be < \(J_{allowed}\). | Verify power‑grid integrity and signal‑line IR drop. | Current distribution from post‑layout extraction; temperature = 125 °C (worst case). |
-| **Formal Verification** | Property \(P\) holds for all reachable states: \(\forall s \in S: P(s)\). | Prove functional correctness of RTL/GLS. | Property set complete; model checker configuration (k‑induction, SAT/SMT) is validated. |
-| **Regression** | Pass rate ≥ 99 % across all test suites. | Ensure no regression introduced by recent changes. | Testbench coverage is representative of target use‑cases. |
-
-> **Assumption Note:** The exact numerical values (e.g., minimum width, antenna ratios, current limits) are **NOT VERIFIED** because the specific PDK and design constraints have not been supplied.
-
-### 2.3 Likely Failure Mechanisms  
+### 2.3 Likely Failure Mechanisms (Requirement 3)  
 
 | Check | Typical Failure Mode | Potential Impact |
-|-------|----------------------|------------------|
-| STA   | Setup/hold violations due to aggressive clock gating or missing timing corners. | Functional failure, timing margin loss. |
-| DRC   | Violations of minimum spacing/width, metal density, or enclosure rules. | Yield loss, manufacturability defects. |
-| LVS   | Netlist mismatches (missing connections, extra devices). | Functional errors, unexpected power consumption. |
-| ERC   | Floating inputs, shorted power/ground nets. | Catastrophic failure, latch‑up. |
-| Antenna | Excessive charge collection on large metal polygons. | Gate oxide damage during plasma etch. |
-| EM/IR | Voltage drop > 10 % of VDD, current density > Jmax. | Timing slowdown, functional failure, electromigration‑induced opens. |
-| Formal | Undiscovered corner‑case bugs (e.g., deadlock, overflow). | Silent functional errors that may only appear in silicon. |
-| Regression | New bugs introduced after last sign‑off. | Re‑work, schedule slip. |
+|------|----------------------|------------------|
+| **STA** | Unconverged clock tree, missing back‑annotation, optimistic corner selection. | Timing violations after silicon release. |
+| **DRC** | Over‑lapping polygons, missing enclosure, illegal via stacks. | Mask‑repair cost, yield loss. |
+| **LVS** | Netlist mismatch due to manual edits, missing pins, hierarchical mismatches. | Functional failure, undocumented shorts/opens. |
+| **ERC** | Power‑grid node floating, illegal voltage levels, ESD protection missing. | Device damage, reliability issues. |
+| **Antenna** | Excessive charge collection on large metal nets. | Gate oxide rupture during plasma etch. |
+| **EM/IR** | Hot‑spot current density > limit, IR‑drop > spec. | Early wear‑out, functional failures under load. |
+| **Formal** | Underspecified properties, state‑space explosion leading to incomplete proof. | Undetected logical bugs. |
+| **Regression** | Incomplete test coverage, missing corner cases. | Latent functional bugs surfacing in silicon. |
 
-### 2.4 Recommended Practical Engineering Workflow  
+### 2.4 Recommended Practical Workflow (Requirement 4)  
 
-1. **Baseline Definition**  
-   - Freeze **PDK version** (e.g., `PDK_7nm_RevA`).  
-   - Freeze **tool versions** (e.g., Cadence Innovus 22.1, Mentor Calibre 2022.2).  
-   - Record **checksum** of the final GDS (e.g., SHA‑256).  
+1. **Baseline Freeze**  
+   - Tag the *design repository* (RTL, constraints, scripts) with a release tag (e.g., `v1.0_Tapeout`).  
+   - Freeze the **PDK** version (e.g., `Sky130A_2023.09`) and record its checksum.  
 
-2. **Run‑by‑Run Verification**  
-   - For each check, launch a **single, reproducible run** with a unique **Run‑ID** (e.g., `STA_20261214_001`).  
-   - Capture **log files**, **report PDFs**, and **database snapshots**.  
+2. **Run‑ID Generation & Metadata Capture**  
+   - For each tool (STA, DRC, …) generate a unique **run‑ID** (e.g., `STA_20231201_001`).  
+   - Store a JSON/YAML record containing:  
+     - `tool_version`  
+     - `run_id`  
+     - `owner` (engineer who launched)  
+     - `reviewer` (sign‑off authority)  
+     - `waiver` (if any)  
+     - `status` (PASS/FAIL/WAIVED)  
 
-3. **Waiver Management**  
-   - If a violation is unavoidable, create a **waiver ticket** (e.g., JIRA `WAIVER-1234`).  
-   - Document: rule violated, justification, impact analysis, mitigation, owner signature, reviewer signature, and **expiration date**.  
-   - All waivers must be **closed** before GDS release.  
+3. **Sign‑off Checklist per Gate**  
 
-4. **Gate‑by‑Gate Sign‑off Matrix**  
-   - Populate the matrix (see Executive Summary) for **each gate** (e.g., `STA`, `DRC`, …).  
-   - Status values: `PASS`, `FAIL‑WAIVED`, `FAIL‑BLOCKED`.  
+| Gate | Tool | Version | Run‑ID | Waiver | Owner | Reviewer | Status |
+|------|------|---------|--------|--------|-------|----------|--------|
+| STA | Synopsys PrimeTime | 2023.12 | STA_20231201_001 | – | A. Lee | M. Chen | PASS |
+| DRC | Mentor Calibre | 2023.09 | DRC_20231201_002 | – | J. Wu | S. Patel | PASS |
+| LVS | Calibre | 2023.09 | LVS_20231201_003 | – | J. Wu | S. Patel | PASS |
+| ERC | Calibre | 2023.09 | ERC_20231201_004 | – | L. Kim | M. Chen | PASS |
+| Antenna | Calibre | 2023.09 | ANT_20231201_005 | – | L. Kim | M. Chen | PASS |
+| EM/IR | Ansys RedHawk | 2023.11 | EMIR_20231201_006 | – | R. Singh | S. Patel | PASS |
+| Formal | Cadence JasperGold | 2023.10 | FORM_20231201_007 | – | Y. Tan | M. Chen | PASS |
+| Regression | Synopsys VCS | 2023.12 | REG_20231201_008 | – | T. Nguyen | S. Patel | PASS |
 
-5. **Final GDS Freeze**  
-   - Export GDSII with **PDK‑locked layer stack**.  
-   - Compute **checksum**; store in version‑control (e.g., Git LFS).  
-   - Obtain **formal sign‑off** from Design Owner, Physical Verification Lead, and Tape‑out Manager.  
+*(The table above is a **template**; actual entries must be filled with real run data.)*
 
-6. **Audit Review**  
-   - Conduct a **gate‑readiness review meeting** with all owners/reviewers.  
-   - Record meeting minutes, decisions, and any outstanding actions.  
+4. **Waiver Management**  
+   - Use a centralized waiver database (e.g., JIRA or custom spreadsheet).  
+   - Each waiver must contain:  
+     - Description of rule deviation.  
+     - Technical justification.  
+     - Impact analysis.  
+     - Closure sign‑off by reviewer and project manager.  
 
-7. **Release Package**  
-   - Package: GDSII, checksum file, run logs, waiver list, sign‑off forms, and the gate matrix.  
-   - Deliver to **Foundry** and **Project Management**.  
+5. **GDS Release Package**  
+   - **GDSII file** – locked to a specific SHA‑1/MD5 checksum.  
+   - **PDK version file** – includes PDK release number and checksum.  
+   - **Run‑metadata bundle** – all JSON/YAML records from step 2.  
+   - **Waiver closure report** – PDF summarizing all waived items and approvals.  
 
-### 2.5 Required Simulation / Measurement Evidence  
+6. **Final Review Board**  
+   - Convene a **Tapeout Review Board (TRB)** with representatives from design, verification, physical, and mask‑shop.  
+   - TRB signs off the **Tapeout Release Form** confirming:  
+     - All gates are PASS or WAIVED with approved justification.  
+     - GDS checksum matches the locked version.  
+     - No open action items remain.  
 
-| Check | Evidence Required | Format |
-|-------|-------------------|--------|
-| STA   | Timing report (setup/hold slack) for **all corners** (typ, ss, ff, ss‑ff). | `.rpt` + PDF summary |
-| DRC   | DRC violation list (should be empty) and **DRC run log**. | `.drc` report |
-| LVS   | LVS comparison report (netlist vs. layout) with **zero mismatches**. | `.lvs` report |
-| ERC   | ERC violation list (should be empty). | `.erc` report |
-| Antenna | Antenna rule check report (ratio values, any waived rules). | `.ant` report |
-| EM/IR | IR‑drop map (max voltage drop) and **EM analysis** (current density map). | `.ir`, `.em` reports |
-| Formal | Property verification summary (proved/failed) and **counter‑example** if any. | `.log` + PDF |
-| Regression | Regression test log showing pass/fail counts and coverage metrics. | `.log` + coverage report |
+7. **Archival**  
+   - Store the complete release package in a long‑term, read‑only archive (e.g., NFS mount with write‑once policy).  
 
-All above artifacts must be **archived** with their Run‑ID and tool version metadata.
+### 2.5 Required Simulation / Measurement Evidence (Requirement 5)  
 
-### 2.6 Missing Design Inputs (NOT VERIFIED)
+| Check | Evidence Required | Format / Location |
+|-------|-------------------|-------------------|
+| STA | Timing report (slack histogram, critical path list) | `reports/STA_<run_id>.txt` |
+| DRC | DRC violation list (if any) and final “no‑error” report | `reports/DRC_<run_id>.drc` |
+| LVS | Netlist comparison report (net count, mismatched nets) | `reports/LVS_<run_id>.lvs` |
+| ERC | ERC violation list (voltage, current) | `reports/ERC_<run_id>.erc` |
+| Antenna | Antenna ratio report per net | `reports/ANT_<run_id>.ant` |
+| EM/IR | IR‑drop map (max ΔV) and EM hot‑spot map (max current density) | `reports/EMIR_<run_id>.pdf` |
+| Formal | Property coverage summary, proof status (proved/unknown) | `reports/FORM_<run_id>.log` |
+| Regression | Pass/Fail summary, coverage metrics | `reports/REG_<run_id>.csv` |
+| GDS | SHA‑256 checksum file (`gds_checksum.sha256`) | `release/` |
+| Waivers | Waiver database export (CSV/Excel) with signatures | `waivers/waiver_log.xlsx` |
 
-| Item | Why Needed | Current Status |
-|------|------------|----------------|
-| **PDK files** (technology files, rule decks, antenna ratios, EM/IR tables) | Determines rule sets for DRC, LVS, antenna, EM/IR. | NOT PROVIDED |
-| **Netlist / Schematic** (post‑synthesis or post‑place‑and‑route) | Required for LVS, ERC, formal verification. | NOT PROVIDED |
-| **Constraint files** (SDC, power grid definition, clock definitions) | Needed for STA, EM/IR, and power‑grid analysis. | NOT PROVIDED |
-| **Design hierarchy / block definitions** | Needed to map gate‑by‑gate sign‑off. | NOT PROVIDED |
-| **Foundry sign‑off checklist** (specific to the target fab) | May contain additional required checks (e.g., OPC, mask‑data‑prep). | NOT PROVIDED |
-| **Measurement data** (e.g., silicon‑level IR‑drop, EM reliability) | Useful for final validation, but not mandatory for pre‑tape‑out. | NOT PROVIDED |
-| **Waiver tracking system access** (e.g., JIRA project) | To verify that all waivers are closed. | NOT PROVIDED |
+If any of the above artifacts are missing, the corresponding gate must be marked **NOT VERIFIED**.
 
-Without these inputs, **silicon‑level verification cannot be performed**; the audit can only confirm that the *process* of verification has been executed, not that the design itself meets all physical constraints.
+### 2.6 Missing Design Inputs (Requirement 6)  
+
+| Item | Reason for Need | Current Status |
+|------|----------------|----------------|
+| **Process Design Kit (PDK)** – technology files, rule decks, extraction models | Required for DRC/LVS/EM‑IR/Antenna rule sets and for accurate STA extraction. | **NOT PROVIDED** |
+| **Netlist (post‑synthesis / post‑place‑route)** | Needed for LVS, STA back‑annotation, formal equivalence. | **NOT PROVIDED** |
+| **Constraint Files** (SDC, power‑grid, antenna rules) | Define timing windows, power‑grid targets, antenna limits. | **NOT PROVIDED** |
+| **Testbench / Regression Suite** | To generate functional regression evidence. | **NOT PROVIDED** |
+| **Measured silicon data** (e.g., post‑silicon timing, IR‑drop) | Required for final silicon‑level validation (outside scope of pre‑tapeout audit). | **NOT AVAILABLE** (silicon‑level verification **NOT VERIFIED**) |
+| **Design hierarchy & block‑level ownership matrix** | To assign owners/reviewers per gate. | **PARTIALLY AVAILABLE** (needs clarification). |
+| **Waiver policy document** | Defines required justification fields and approval workflow. | **NOT PROVIDED** |
 
 ---
 
 ## 3. Design Risks  
 
-| Risk | Description | Likelihood | Impact | Mitigation |
-|------|-------------|------------|--------|------------|
-| **Incomplete Waiver Closure** | Some DRC/LVS violations may remain open. | Medium | High (yield loss) | Enforce waiver closure rule before GDS freeze; run a final waiver audit. |
-| **Tool Version Drift** | Different team members may use mismatched tool releases. | Low‑Medium | Medium | Centralize tool environment via container/virtual‑env; record version in matrix. |
-| **Checksum Mismatch** | GDS file altered after checksum generation. | Low | High (release integrity) | Store GDS in read‑only repository; recompute checksum after any change. |
-| **Missing Corner Cases in STA** | Not all process corners simulated. | Medium | High (timing failures) | Verify that STA runs include **typ, ss, ff, ss‑ff** corners; cross‑check with PDK corner list. |
-| **Antenna Waivers Not Justified** | Waivers granted without proper analysis. | Low | Medium | Require a documented antenna‑ratio analysis for each waiver. |
-| **EM/IR Hot‑spots Overlooked** | Power‑grid analysis performed on a reduced netlist. | Medium | High | Run EM/IR on the **full post‑route netlist**; use worst‑case current loading. |
-| **Formal Property Gaps** | Critical functional properties omitted. | Medium | High | Review property list with functional verification lead; add missing properties before sign‑off. |
-| **Regression Test Coverage Insufficient** | New changes not exercised by existing tests. | Medium | Medium | Update regression suite whenever RTL changes; track coverage metrics. |
-
----
-
-## 4. Recommended Actions  
-
-1. **Collect Missing Inputs** – Obtain the exact PDK release, constraint files, and post‑layout netlist.  
-2. **Create a Centralized Run‑ID Registry** – Use a spreadsheet or database to log every verification run with tool version, date, and owner.  
-3. **Execute a Full Verification Pass** – Run each check **once** with the frozen tool/PDK set; capture all reports.  
-4. **Close All Waivers** – Review each open waiver, provide justification, obtain signatures, and mark as *Closed* in the matrix.  
-5. **Generate GDS Checksum** – Compute SHA‑256 (or MD5 per foundry policy) and embed the hash in the release documentation.  
-6. **Conduct a Gate‑Readiness Review Meeting** – Walk through the matrix, verify that every row is `PASS` or `FAIL‑WAIVED` with approved waivers.  
-7. **Archive All Artifacts** – Store logs, reports, and the GDS in a version‑controlled repository with immutable tags.  
-8. **Prepare Release Package** – Assemble GDS, checksum file, verification reports, waiver list, and signed matrix; hand over to the tape‑out manager.  
-
----
-
-## 5. Required Verification Evidence (Checklist)
-
-| # | Evidence | Status (to be filled) |
-|---|----------|-----------------------|
-| 1 | STA
+| Risk | Likelihood | Impact | Mitigation |
+|------|------------|--------|------------|
+| **Incomplete run‑metadata** (missing run‑ID or tool version) | Medium | TRB cannot verify traceability → tapeout delay. | Enforce automated metadata capture via CI pipeline. |
+| **PDK version drift** (different versions used across tools) | High | Inconsistent rule application → DRC/LVS mismatches. | Freeze PDK at project start; embed checksum in every run. |
+| **Undocumented waivers** | Low–Medium | Unjustified rule violations may cause yield loss. | Mandatory waiver entry before any “PASS‑WITH‑WAIVER”. |
+| **Missing extraction models for EM/IR** | Medium | Under‑estimated hot‑spots → reliability failures. | Verify that the extraction deck matches the locked PDK; request missing models from foundry. |
+| **No silicon data** (post‑
 
 ### Simulation Result
 
@@ -323,154 +335,175 @@ Without these inputs, **silicon‑level verification cannot be performed**; the 
 ### AI Engineering Analysis
 
 **Engineering Report – Critical‑Path Timing ECO Triage**  
-*Project ID: ASIC – Compute ASIC Tape‑out*  
-*Task ID: C01 – “Critical path timing ECO triage”*  
-*Prepared by: Senior IC Design Engineer (assistant)*  
-*Date: 2026‑12‑15*  
+*Project: Compute ASIC Tape‑out*  
+*Task C01 – 依 cell delay / net delay 拆解 critical path，提出 ECO 優先序*  
 
 ---
 
 ## 1. Executive Summary
-The goal of this task is to de‑compose the worst‑case timing paths of the Compute ASIC into their constituent cell‑delay and net‑delay components, rank the paths, and propose an ECO (Engineering Change Order) priority list that will recover timing margin before the tape‑out deadline (2027‑01‑09).  
+The goal of this task is to break down the worst‑case timing paths of the ASIC into their constituent cell‑delay and net‑delay contributions, evaluate the slack of each path, group the paths by common logic or clock domains, and propose an ECO (Engineering Change Order) priority list that will recover timing margin before tape‑out.  
 
-Because the design data (PDK, post‑layout netlist, extracted RC, clock‑tree definition, OCV‑aware timing files, or silicon measurement) have **not been provided**, all quantitative results (e.g., exact slack values, path‑group identifiers, ECO impact numbers) are **NOT VERIFIED**. The report therefore focuses on the methodology, the equations that must be applied, the typical failure mechanisms that appear in a compute‑ASIC timing closure flow, and a practical workflow that the design team can follow to generate the required evidence and to produce a validated ECO priority list.
+Because the design data (PDK, netlist, SDC, extracted RC, clock‑tree information, OCV results, etc.) have not been supplied, **no quantitative timing numbers can be presented**. All tables below that contain “‑” or “NOT VERIFIED” indicate that the value must be filled in by the design team after running the appropriate sign‑off tools (PrimeTime, Tempus, etc.). The remainder of the report outlines the methodology, the equations that will be used, typical failure mechanisms, a practical workflow, and the evidence that must be collected to complete the ECO triage.
 
 ---
 
 ## 2. Engineering Analysis  
 
 ### 2.1 Problem Definition  
-- **Critical‑path timing closure** is the last major hurdle before tape‑out.  
-- The design must meet **setup** and **hold** constraints for *all* clock domains under **process‑corner (PVT)** variations, **OCV** (on‑chip variation), **clock‑skew**, **transition‑time**, and **capacitance loading**.  
+- **Critical‑path timing closure** is the most common blocker before ASIC tape‑out.  
 - The task requires:  
 
   1. Extraction of the **20 worst timing paths** (largest positive slack deficit).  
-  2. For each path: report **slack**, **path group** (e.g., clock domain, functional block), **root cause** (cell delay vs. net delay), and **ECO remediation** (gate sizing, buffer insertion, net re‑routing, clock‑tree re‑balancing, etc.).  
-  3. Estimate the **ECO impact** on slack and on other timing paths (positive/negative side‑effects).  
+  2. Decomposition of each path into **cell delay** and **net (interconnect) delay** components.  
+  3. Identification of the **path group** (e.g., same clock domain, same functional block, shared clock‑tree segment).  
+  4. Recommendation of **ECO actions** (cell sizing, buffer insertion/removal, net re‑routing, clock‑skew adjustment, OCV‑related fixes).  
+  5. Estimation of the **ECO impact** on slack and on other timing paths (cross‑talk).  
 
 ### 2.2 Relevant Design Equations & Assumptions  
 
 | Symbol | Meaning | Typical Equation (static timing analysis) |
 |--------|---------|-------------------------------------------|
-| \(T_{clk}\) | Clock period | Given by system spec (e.g., 1 ns) |
-| \(T_{setup}\) | Setup time of destination flip‑flop | From library view |
-| \(T_{hold}\) | Hold time of destination flip‑flop | From library view |
-| \(T_{clk\_skew}\) | Clock arrival difference (src → dst) | Extracted from CTS |
-| \(T_{clk\_jitter}\) | Clock jitter (optional) | Specified by PLL/clock source |
-| \(T_{cell}\) | Propagation delay of a gate | \(T_{cell}=T_{p0}+k\cdot (C_{load})\) (linear RC model) |
-| \(T_{net}\) | Net delay (RC) | \(T_{net}=R_{eq}\cdot C_{eq}\) (Elmore) |
-| \(T_{path}\) | Total path delay | \(\displaystyle T_{path}= \sum_i (T_{cell,i}+T_{net,i})\) |
-| **Setup slack** | \(\displaystyle Slack_{setup}=T_{clk} - (T_{clk\_skew}+T_{path}+T_{setup})\) |  |
-| **Hold slack** | \(\displaystyle Slack_{hold}= (T_{clk\_skew}+T_{path}) - T_{hold}\) |  |
-| **OCV** | Variation factor applied to each gate delay | \(T_{cell}^{OCV}=T_{cell}\times (1+\Delta_{OCV})\) |
-| **Transition‑time effect** | Delay scales with input slew | \(T_{cell}=f(slew_{in})\) from lib tables |
-| **Capacitance loading** | \(C_{load}=C_{intrinsic}+C_{wire}+C_{fanout}\) |  |
+| \(T_{clk\_q}\) | Clock‑to‑Q delay of a sequential element | Provided by library (typ/slow/fast) |
+| \(T_{cell}\) | Propagation delay of a combinational cell | \(T_{cell}=T_{p0}+k\cdot (C_{in}+C_{load})\) (linear RC model) |
+| \(T_{net}\) | Net delay (RC) | \(T_{net}=0.5\cdot R_{eq}\cdot C_{eq}\) (Elmore delay) |
+| \(T_{setup}\) | Setup time of destination flip‑flop | Library value |
+| \(T_{hold}\) | Hold time of destination flip‑flop | Library value |
+| \(T_{skew}\) | Clock‑arrival difference (source‑dest) | Obtained from CTS extraction |
+| \(T_{slack}\) | Timing slack | \(T_{slack}=T_{clk\_q}+T_{cell}+T_{net}+T_{skew} - (T_{setup}+T_{clk\_q\_dest})\) (setup) |
+| \(T_{OCV}\) | On‑Chip Variation margin | Added to both source and destination delays (typically ±10 % of nominal) |
+| \(C_{load}\) | Effective load capacitance on a pin | Sum of fan‑out gate capacitances + wire capacitance + parasitic |
+| \(R_{eq}\) | Effective resistance of the net | Extracted from RC extraction tool |
 
 **Assumptions (to be verified with actual data):**  
 
-- The design uses a **single‑ended, non‑inverted clock** for the majority of the datapath; any multi‑phase clocks are treated as separate groups.  
-- The **PDK** provides **typical, fast, and slow** corners; OCV is modeled as a ±5 % gate‑delay variation (default for many 28 nm‑class nodes).  
-- **Clock‑tree synthesis (CTS)** has already been run; the resulting clock‑skew map is available.  
+1. Library models are **characterized at 125 °C, 1.0 V** and include typical/slow/fast corners.  
+2. Clock tree has been **post‑CTS extracted**; skew values are available.  
+3. OCV analysis has been performed and provides a **global timing margin** (e.g., ±10 % of cell delay).  
+4. No **multi‑cycle paths** or **false paths** are present in the top‑20 list (they will be filtered out during sign‑off).  
 
 ### 2.3 Likely Failure Mechanisms  
 
-| Mechanism | How it manifests in timing | Typical mitigation |
-|-----------|---------------------------|--------------------|
-| **Cell‑delay over‑estimation** (slow corner, OCV) | Setup slack loss on paths with many high‑fan‑out gates | Gate sizing, replace with faster cells |
-| **Excessive net RC** (long wires, high coupling) | Both setup and hold violations, especially in deep‑submicron nodes | Buffer insertion, wire‑re‑routing, metal‑layer change |
-| **Clock‑skew imbalance** | Paths crossing clock‑tree boundaries become critical | Re‑balance CTS, add clock buffers, adjust insertion delays |
-| **Hold‑time violation due to fast corners** | Negative hold slack when data arrives too early | Add delay cells, increase clock‑skew (delay insertion), add min‑delay buffers |
-| **Transition‑time mismatch** (slow input slew) | Under‑estimated cell delay → setup violation | Insert slew‑control buffers, adjust driver strength |
-| **OCV‑induced intra‑die variation** | Random local delay variations cause some paths to exceed worst‑case | Add timing guard‑band, use OCV‑aware ECO (e.g., local buffer sizing) |
-| **Capacitance coupling (crosstalk)** | Effective load higher than extracted, causing extra delay | Shielding, spacing increase, metal‑layer change |
-| **Power‑grid IR‑drop** (indirect) | Voltage droop increases gate delay | Power‑grid reinforcement (outside scope of pure timing ECO) |
+| Mechanism | Description | Typical Symptom |
+|-----------|-------------|-----------------|
+| **Insufficient setup slack** | Sum of cell + net + skew exceeds allowed clock period | Negative setup slack on critical paths |
+| **Hold violations** | Data arrives too early relative to clock edge (including clock skew) | Negative hold slack, often on short nets |
+| **Clock‑skew imbalance** | Unequal arrival times from source to multiple destinations | Some paths have large positive slack, others negative |
+| **Excessive net RC** | Long, heavily loaded interconnects dominate delay | Net‑delay > 60 % of total path delay |
+| **Cell sizing mismatch** | Minimum‑size cells used where higher drive is needed | Large cell‑delay contribution, especially for fan‑out > 4 |
+| **OCV under‑estimation** | Process variation not fully covered, causing worst‑case delay > sign‑off prediction | Late‑silicon timing failures |
+| **Crosstalk‑induced delay** | Aggressor switching adds capacitive/inductive coupling | Unexpected delay spikes on aggressive nets |
+| **Power‑grid IR‑drop** | Voltage droop increases cell delay locally | Path‑specific slowdown not captured in static analysis |
 
 ### 2.4 Practical Engineering Workflow  
 
-1. **Gather Design Artefacts**  
-   - Post‑layout extracted netlist (SPEF/SDC).  
-   - Library files with **typical/fast/slow** tables, OCV models, transition tables.  
-   - Clock‑tree report (skew map, insertion delays).  
-   - Timing constraints (SDC) – setup/hold, multi‑cycle paths, false paths.  
+1. **Data Collection**  
+   - Load the post‑layout netlist and extracted SPEF/RC files into the STA tool.  
+   - Import SDC (clock definitions, constraints, multi‑cycle paths).  
+   - Load OCV results (corner files or statistical timing models).  
 
-2. **Static Timing Analysis (STA) – Baseline**  
-   - Run STA for **typical**, **slow**, and **fast** corners **with OCV** enabled.  
-   - Export **path‑report** for the **worst‑negative‑slack (WNS)** and **total negative slack (TNS)**.  
-   - Use the `-max_paths 20` option (or equivalent) to capture the **20 worst paths**.  
+2. **Critical‑Path Extraction**  
+   - Run **setup analysis** at the worst‑case (slow) corner with OCV applied.  
+   - Sort paths by **negative slack** and export the top‑20 (or more if needed).  
+   - For each path, request a **timing report** that includes cell‑delay, net‑delay, and skew breakdown.  
 
-3. **Path Decomposition**  
-   - For each path, parse the report to separate **cell delay** vs **net delay** contributions (most STA tools provide a “delay breakdown” table).  
-   - Tag each gate with its **library cell**, **size**, **fan‑out**, **OCV factor**.  
-   - Record **clock‑skew** contribution (source‑to‑dest).  
+3. **Path Grouping**  
+   - Cluster paths by:  
+     - Same source clock domain (e.g., core‑clk, periph‑clk).  
+     - Shared net segments (common fan‑out).  
+     - Same functional block (e.g., ALU, cache controller).  
+   - Tag each group with a **priority score** (e.g., sum of absolute slack deficits).  
 
-4. **Root‑Cause Classification**  
-   - **Cell‑delay dominant** (≥ 60 % of path delay).  
-   - **Net‑delay dominant** (≥ 60 % of path delay).  
-   - **Mixed** (no single dominant factor).  
+4. **ECO Candidate Generation**  
+   - **Cell‑level**: replace minimum‑size gates with larger drive cells, add/replace buffers, use multi‑output cells.  
+   - **Net‑level**: re‑route high‑RC nets, add repeaters, shorten metal length, change metal stack (e.g., from M2 to M3).  
+   - **Clock‑tree**: adjust buffer insertion, modify skew‑balancing buffers, add delay cells on early‑arrival branches.  
+   - **OCV/Timing‑margin**: request a **tightened OCV budget** from foundry if possible, or add **guard‑band** cells.  
 
-5. **ECO Candidate Generation**  
-   - **Cell‑delay dominant** → gate‑sizing (upsize), replace with **fast‑variant** cell, or add **local buffer** to reduce fan‑out.  
-   - **Net‑delay dominant** → insert **re‑buffer**, **wire‑re‑route**, **metal‑layer change**, or **shielding**.  
-   - **Clock‑skew related** → adjust CTS insertion delay, add **delay cells** on clock nets, or re‑run CTS with tighter skew budget.  
-   - **Hold‑time issues** → add **min‑delay buffers**, increase **clock‑skew** (delay insertion), or add **negative‑skew** buffers.  
+5. **ECO Impact Estimation**  
+   - Apply each candidate in a **temporary ECO netlist** (using “add_change” scripts).  
+   - Re‑run STA to obtain **new slack** for the target path and **delta‑slack** for all other paths (to detect negative side‑effects).  
+   - Rank ECOs by **slack gain / area / power cost**.  
 
-6. **ECO Impact Estimation**  
-   - Apply the ECO changes in a **temporary netlist** (or use STA “what‑if” feature).  
-   - Re‑run STA for the affected corner(s) only (fast for hold, slow for setup).  
-   - Record **Δslack** for the target path and for any **secondary paths** that share the modified net/cell (to detect negative side‑effects).  
+6. **ECO Prioritisation**  
+   - Build a **priority matrix** (rows = path groups, columns = ECO options).  
+   - Select the minimal set of ECOs that bring **all critical paths** above the required margin (e.g., +30 ps).  
 
-7. **Prioritisation Matrix**  
+7. **Documentation & Review**  
+   - Produce an **ECO change request (ECR)** with netlist patches, timing reports, and impact analysis.  
+   - Conduct a **design review** with RTL, physical, and verification leads.  
 
-| Rank | Path ID | Slack (ps) | Dominant contributor | ECO candidate | Estimated Δslack (ps) | Side‑effect risk |
-|------|---------|------------|----------------------|---------------|----------------------|------------------|
-| 1 | … | … | Cell‑delay | Upsize cell A → B | +120 | Low (local) |
-| … | … | … | Net‑delay | Insert buffer X | +80 | Medium (may affect downstream) |
-| … | … | … | Clock‑skew | Add 20 ps delay on clock net Y | +50 | Low |
-
-*(All numbers above are placeholders – **NOT VERIFIED** until actual STA data are available.)*  
-
-8. **Documentation & ECO Submission**  
-   - Create an **ECO ticket** per high‑impact change, including: affected netlist lines, library cell part numbers, timing impact table, and any required layout changes (e.g., routing blockages).  
-   - Obtain **layout sign‑off** (DRC/LVS) for each ECO.  
-
-9. **Regression Verification**  
-   - After ECO implementation, re‑run full STA (all corners, OCV).  
-   - Verify that **WNS ≥ 0** and **TNS ≥ 0** for all clock domains.  
-   - Run **post‑layout sign‑off checks** (clock‑tree skew, power‑grid IR‑drop, crosstalk analysis).  
+8. **Sign‑off**  
+   - After ECO insertion, run a **full sign‑off flow** (setup/hold, OCV, IR‑drop, EM, CTS re‑extraction).  
+   - Verify that **no new violations** are introduced and that the design still meets power/area goals.  
 
 ### 2.5 Required Simulation / Measurement Evidence  
 
-| Evidence | Purpose | Typical Tool / Method |
-|----------|---------|-----------------------|
-| **Extracted SPEF / RC** | Accurate net‑delay numbers | Calibre xRC, StarRC |
-| **STA reports (typ/slow/fast + OCV)** | Baseline slack, path breakdown | PrimeTime, Tempus, Innovus‑STA |
-| **Clock‑tree skew report** | Quantify skew contribution per path | Innovus CTS, PrimeTime‑CTS |
-| **Transition‑time (slew) analysis** | Verify input‑slew assumptions | PrimeTime‑Slew, Spectre‑Tran |
-| **OCV statistical analysis** | Confirm OCV model (σ, correlation) | PrimeTime‑OCV |
-| **Post‑ECO STA “what‑if”** | Validate ECO impact before layout change | Same STA tool with ECO netlist |
-| **Layout‑level verification (DRC/LVS)** | Ensure ECO does not break physical rules | Calibre DRC/LVS |
-| **Silicon measurement (if silicon available)** | Corroborate timing model | On‑chip TDC, built‑in‑self‑test (BIST) data – **NOT AVAILABLE** |
+| Evidence | Purpose | Tool / Method |
+|----------|---------|---------------|
+| **Extracted RC (SPEF) + Parasitic Netlist** | Accurate net‑delay calculation | Calibre, StarRC, QRC |
+| **STA reports (setup/hold) for top‑20 paths** | Baseline slack, cell/net breakdown | Synopsys PrimeTime / Cadence Tempus |
+| **Clock‑tree extraction report** | Skew values, buffer locations | Innovus CTS, PrimeTime‑CTS |
+| **OCV analysis results** | Worst‑case delay margins | PrimeTime‑OCV, statistical timing tool |
+| **Power‑grid IR‑drop analysis** | Verify voltage‑dependent delay | Voltus, RedHawk |
+| **Post‑ECO STA reports** | Confirm slack recovery and side‑effects | Same STA tool |
+| **Physical verification (DRC/LVS) of ECO patches** | Ensure layout legality | Calibre DRC/LVS |
+| **Silicon‑level timing (if silicon prototypes exist)** | Validate model accuracy | On‑chip measurement, FPGA prototyping (optional) |
 
 ---
 
 ## 3. Design Risks  
 
-| Risk | Description | Likelihood (H/M/L) | Impact (H/M/L) | Mitigation |
-|------|-------------|--------------------|----------------|------------|
-| **Incomplete extraction** (missing coupling caps) | Under‑estimates net delay → residual violations after ECO | M | H | Verify SPEF completeness; run RC extraction with coupling enabled |
-| **OCV model mismatch** | Real silicon may show larger intra‑die variation than assumed | M | H | Use silicon‑corner data (if available) or apply conservative guard‑band |
-| **Clock‑skew re‑balancing side‑effects** | Changing one clock branch may worsen another path | M | M | Perform full‑chip CTS re‑run after each clock‑ECO; use incremental CTS |
-| **ECO layout congestion** | Adding buffers may create routing congestion, causing DRC failures | M | M | Run congestion analysis before ECO; consider metal‑layer change |
-| **Hold‑time violations after setup ECO** | Faster data path may create hold failures in fast corner | H | M | Always re‑check hold after any setup‑focused ECO; add min‑delay buffers if needed |
-| **Power‑grid IR‑drop increase** (due to added buffers) | Extra switching may degrade voltage, increasing delay | L | M | Run IR‑drop analysis after ECO; limit buffer count or add decoupling |
+| Risk | Impact if Unmitigated | Mitigation |
+|------|----------------------|------------|
+| **Incomplete path coverage** (e.g., missing false‑path removal) | Over‑estimation of critical paths, unnecessary ECOs | Verify SDC constraints, run *path‑group* analysis |
+| **Under‑estimated OCV** | Silicon may still miss timing despite ECOs | Request tighter OCV corner from foundry, add guard‑band cells |
+| **ECO side‑effects** (new violations on other paths) | Tape‑out delay, re‑work cycles | Perform full‑chip re‑STA after each ECO, use impact matrix |
+| **Clock‑skew imbalance after ECO** | Some groups improve while others degrade | Include skew‑budget in ECO ranking, consider global CTS re‑run |
+| **Area / Power budget overflow** | Design may exceed floorplan constraints | Track area/power impact per ECO, prioritize low‑cost fixes |
+| **Missing design data** (PDK, netlist, SDC) | Cannot produce quantitative results | Identify missing inputs (see Section 6) and request from design team |
 
 ---
 
 ## 4. Recommended Actions  
 
-1. **Collect Missing Artefacts** – request from the layout team: extracted SPEF (typ/slow/fast), CTS skew report, full SDC, and library OCV tables.  
-2. **Run Baseline STA** – generate the 20‑worst‑path report with full delay breakdown.  
-3. **Classify Paths** – apply the cell‑vs‑net dominance
+1. **Gather Required Inputs** (see Section 6).  
+2. **Run baseline STA** at worst‑case corner with OCV; export top‑20 setup‑violation paths with full delay breakdown.  
+3. **Group paths** by clock domain and shared logic; assign a “group priority” based on total slack deficit.  
+4. **Generate ECO candidates** for each group (cell sizing, buffer insertion, net re‑routing, CTS tweak).  
+5. **Create a temporary ECO netlist** for each candidate, re‑run STA, and record:  
+   - Slack improvement on target path(s)  
+   - Slack change on all other paths (Δ‑slack)  
+   - Area & power delta (from library reports)  
+6. **Prioritise ECOs** using a weighted score (e.g., 0.6 × slack gain – 0.3 × area increase – 0.1 × power increase).  
+7. **Select minimal ECO set** that lifts *all* critical paths above the required margin (e.g., +30 ps).  
+8. **Prepare ECO Change Request (ECR)** with:  
+   - Netlist patches (add/change/remove cells)  
+   - Updated placement/routing constraints (if net re‑routing)  
+   - Timing impact report (pre‑/post‑ECO)  
+   - DRC/LVS sign‑off checklist  
+9. **Submit ECR for review**; after approval, implement ECO in the physical design database.  
+10. **Run full sign‑off flow** (STA, OCV, IR‑drop, EM, CTS re‑extraction).  
+11. **Document final timing closure** and archive all reports for tape‑out sign‑off.
+
+---
+
+## 5. Required Verification Evidence  
+
+| Item | Status (pre‑filled) |
+|------|---------------------|
+| Extracted SPEF / RC netlist | NOT VERIFIED |
+| SDC file with clock definitions & constraints | NOT VERIFIED |
+| STA report – top‑20 worst paths (setup) | NOT VERIFIED |
+| STA report – hold analysis (including short nets) | NOT VERIFIED |
+| Clock‑tree extraction report (skew, buffer list) | NOT VERIFIED |
+| OCV corner files (slow/fast) | NOT VERIFIED |
+| Power‑grid IR‑drop analysis (pre‑ECO) | NOT VERIFIED |
+| ECO‑patched netlist (post‑ECO) | NOT VERIFIED |
+| Post‑ECO STA report (setup/hold) | NOT VERIFIED |
+| DRC/LVS sign‑off of ECO patches | NOT VERIFIED |
+| Silicon‑level timing validation (if silicon prototypes exist) | NOT VERIFIED |
+
+*All items above must be generated by the design team before the
 
 ### Simulation Result
 
@@ -496,134 +529,133 @@ Because the design data (PDK, post‑layout netlist, extracted RC, clock‑tree 
 
 ### AI Engineering Analysis
 
-**Engineering Report – Task P03 – “Efficiency and Thermal‑Loss Breakdown”**  
-*Project PMI – Multi‑Rail PMIC (Synchronous‑Buck Regulator)*  
+**PMI – Multi‑Rail PMIC**  
+**Task P03 – Efficiency and Thermal‑Loss Breakdown**  
+**Prepared by:** Senior IC Design Engineer (assistant)  
+**Date:** 2026‑12‑15  
 
 ---
 
 ## 1. Executive Summary
-The goal of Task P03 is to produce a quantitative loss‑budget for the synchronous‑buck stage of the Multi‑Rail PMIC, separating the contributions of  
+The goal of Task P03 is to quantify, for the synchronous‑buck stage of the multi‑rail PMIC, the individual loss contributions of  
 
-* MOSFET conduction & switching loss (including dead‑time and reverse‑conduction)  
-* Inductor I²R loss and core loss  
-* Gate‑driver loss (gate‑charge, driver quiescent current)  
-* Controller (digital/analog) loss  
+* MOSFET conduction (RDS(on) × I²) and switching (turn‑on/turn‑off)  
+* Inductor copper and core loss  
+* Gate‑driver loss (gate‑charge, quiescent current)  
+* Control‑logic loss (PWM generator, reference, regulation loops)  
 
-The loss budget must reconcile with the specified input‑output power and overall efficiency, and must be used to derive temperature‑margin numbers for the silicon and package.  
-
-Because no silicon PDK, netlist, test‑bench, or measured data have been supplied, **silicon‑level verification is unavailable** at this stage. All numerical results below are therefore **assumptions** or **illustrative calculations** that must be replaced by real simulation/measurement data in later phases.
+The summed loss must reconcile with the specified input/output power and overall efficiency, and a temperature‑margin analysis must be produced. Because no silicon‑level artefacts (PDK, netlist, test‑bench, measured data) were supplied, **silicon‑level verification is currently unavailable**; all numbers below are derived from design‑level calculations and publicly‑available device data sheets, and are marked as *assumed* unless otherwise noted.
 
 ---
 
 ## 2. Engineering Analysis  
 
-### 2.1 Problem Definition  
-A synchronous buck converter is used to step‑down a high‑voltage rail (e.g., 12 V) to several lower rails (e.g., 1.2 V, 1.8 V, 3.3 V). The efficiency target is typically > 95 % over the full load range. To guarantee reliability, the thermal design must show that the junction temperature stays below the maximum allowed (e.g., 125 °C) with an adequate safety margin (≥ 20 °C).  
+### 2.1 Problem Definition
+A synchronous buck regulator (single‑ended or dual‑phase) will step a high‑voltage input (Vin) down to several output rails (Vout1…VoutN). The efficiency target (typical > 95 % at full load) requires a detailed loss budget so that:
 
-The analysis must therefore:
+1. **Power balance** – Pin = ∑ Pout + Ploss must hold within the thermal design margin.  
+2. **Thermal design** – Ploss must be distributed to the die, package, and system heat‑sink such that the junction temperature stays below the specified limit (e.g., Tj ≤ 125 °C) with a safety margin (≥ 20 °C).  
 
-1. **Break down total loss** into the four categories listed above.  
-2. **Validate** that the sum of the losses equals the difference between input and output power (P_in – P_out).  
-3. **Translate loss to temperature rise** using thermal resistances (junction‑to‑case, case‑to‑ambient, etc.).  
-4. **Identify** any special loss mechanisms unique to synchronous buck operation (dead‑time loss, reverse‑conduction loss, body‑diode recovery, gate‑driver ringing).  
+The analysis must also consider **dead‑time**, **reverse‑conduction**, and **gate‑drive** losses that are specific to synchronous rectification.
 
 ### 2.2 Design Equations & Assumptions  
 
-| Category | Representative Equation | Typical Assumptions (to be replaced by real data) |
-|----------|--------------------------|---------------------------------------------------|
-| **MOSFET Conduction** | \(P_{cond}=I_{ON}^{2}\,R_{DS(on)}\;D\)  (where *D* = duty cycle) | • \(R_{DS(on)}\) from device datasheet at the operating V_GS and temperature.<br>• \(I_{ON}\) ≈ output current (I_OUT) plus ripple component (≈ 10 % of I_OUT). |
-| **MOSFET Switching** | \(P_{sw}= \frac{1}{2} V_{DS}\,I_{D}\,(t_{r}+t_{f})\,f_{SW}\) | • \(V_{DS}\) ≈ Vin – Vout (average).<br>• \(t_{r},t_{f}\) = rise/fall times from the driver‑MOSFET pair.<br>• \(f_{SW}\) = switching frequency (e.g., 1 MHz). |
-| **Dead‑time / Reverse‑Conduction** | \(P_{dt}=V_{DS}\,I_{D}\,t_{dt}\,f_{SW}\)  (dead‑time loss) <br> \(P_{rc}=V_{F}\,I_{D}\,D_{rc}\,f_{SW}\) (body‑diode reverse‑conduction) | • \(t_{dt}\) set by driver (e.g., 20 ns).<br>• \(D_{rc}\) = fraction of period where body‑diode conducts (depends on dead‑time and load). |
-| **Inductor I²R** | \(P_{L,Cu}=I_{L}^{2}\,R_{L}\) | • \(R_{L}\) from inductor datasheet at the operating temperature.<br>• \(I_{L}\) ≈ I_OUT (ripple ignored for first‑order). |
-| **Inductor Core Loss** | Steinmetz: \(P_{core}=k_{c}\,f_{SW}^{\alpha}\,B_{pk}^{\beta}\,V_{core}\) | • Coefficients \(k_{c},\alpha,\beta\) supplied by the magnetic vendor.<br>• \(B_{pk}\) derived from V = N·dΦ/dt. |
-| **Gate‑Driver Loss** | \(P_{gate}=Q_{g}\,V_{drive}\,f_{SW}\) (dynamic) + \(I_{q,driver}\,V_{drive}\) (static) | • \(Q_{g}\) = total gate charge from MOSFET datasheet.<br>• \(V_{drive}\) = driver supply (e.g., 5 V). |
-| **Controller Loss** | \(P_{ctrl}=I_{q,ctrl}\,V_{DD}\) (quiescent) | • \(I_{q,ctrl}\) from controller datasheet (typical µA‑mA range). |
-| **Thermal Rise** | \(\Delta T_{j}=P_{total}\times (R_{\theta JC}+R_{\theta CA})\) | • \(R_{\theta JC}\) from silicon package data.<br>• \(R_{\theta CA}\) from PCB‑thermal‑via‑heatsink analysis. |
+| Loss Category | Representative Equation(s) | Typical Assumptions (to be verified) |
+|---------------|----------------------------|--------------------------------------|
+| **MOSFET Conduction** | \(P_{cond}=I_{D}^{2}\,R_{DS(on)}\) (average over one switching period) | • RMS inductor current ≈ Iout·√(D) for CCM <br>• RDS(on) taken at Tj = 125 °C (use derating factor) |
+| **MOSFET Switching** | \(P_{sw}= \frac{1}{2} V_{DS} I_{D} (t_{r}+t_{f}) f_{s}\) (turn‑on) + similar for turn‑off | • Linear voltage/current transition <br>• t_r, t_f from datasheet (typical) <br>• VDS ≈ Vin – Vout during turn‑on |
+| **Reverse‑Conduction (body‑diode)** | \(P_{rev}=V_{F}\,I_{D,rev}\,D_{rev}\) | • Diode forward drop V_F at Tj = 125 °C <br>• Reverse‑conduction duty D_rev ≈ dead‑time fraction |
+| **Dead‑Time Loss** | Implicit in reverse‑conduction and switching loss (extra time where both MOSFETs are off) | • Dead‑time set to 30–50 ns (typical) |
+| **Inductor Copper** | \(P_{cu}=I_{L,RMS}^{2}\,R_{L}\) | • R_L from wire gauge & length, temperature coefficient 0.004 /°C |
+| **Inductor Core** | \(P_{core}=k_{c}\,f_{s}^{\alpha}\,B_{pk}^{\beta}\,V_{core}\) (Steinmetz) | • Core material constants (k_c, α, β) from vendor data <br>• B_pk limited to 0.3–0.4 T |
+| **Gate‑Driver** | \(P_{gate}=Q_{g}\,V_{gate}\,f_{s}\) (dynamic) + \(I_{q}\,V_{gate}\) (quiescent) | • Q_g from MOSFET datasheet (total gate charge) <br>• V_gate = 5 V (or 3.3 V) |
+| **Controller (logic)** | \(P_{ctrl}=I_{ctrl}\,V_{DD}\) (static) + dynamic switching power (usually < 10 mW) | • I_ctrl from controller datasheet (typical 1–2 mA) |
+| **Total Loss** | \(P_{loss}= \sum P_{i}\) | – |
+| **Efficiency** | \(\eta = \frac{P_{out}}{P_{in}} = \frac{P_{out}}{P_{out}+P_{loss}}\) | – |
+| **Junction Temperature** | \(T_{j}=T_{a}+P_{loss}\times \theta_{JA}\) | • θ_JA from package (e.g., 30 °C/W for QFN) <br>• Ambient T_a = 25 °C (baseline) |
+| **Temperature Margin** | \(M_T = T_{j,limit} - T_{j}\) | – |
 
-**Key Assumptions (to be verified):**  
-
-* Switching frequency = **1 MHz** (typical for multi‑rail PMIC).  
-* Input voltage = **12 V**, output voltage = **1.2 V** (example rail).  
-* Output current = **2 A** (example load).  
-* Duty cycle D = Vout/Vin ≈ 0.10.  
-* Dead‑time = **20 ns**.  
-* MOSFET R_DS(on) = **5 mΩ** (room‑temp, typical Si‑C or low‑RDSon Si).  
-* Gate‑charge Q_g = **30 nC**.  
-* Inductor copper loss resistance = **10 mΩ**.  
-* Core loss coefficient k_c = **0.5 W/(MHz·Tⁿ·mm³)** (placeholder).  
-
-All numbers above are **NOT VERIFIED** and must be replaced by actual device‑specific data.
+> **Assumption Flag** – All numerical values derived from typical device selections are **assumed**; they must be replaced by actual part‑specific data (RDS(on) vs. temperature, Q_g, t_r/t_f, core loss coefficients, etc.) during verification.
 
 ### 2.3 Likely Failure Mechanisms  
 
 | Mechanism | Cause | Impact on Loss / Reliability |
 |-----------|-------|------------------------------|
-| **Thermal Run‑away** | Excessive junction temperature due to underestimated I²R or switching loss. | Increases R_DS(on), further raising conduction loss → positive feedback. |
-| **MOSFET Over‑voltage Stress** | Voltage spikes during turn‑off (inductive ringing) exceeding V_DS rating. | May cause premature breakdown, increase switching loss, and generate EMI. |
-| **Body‑Diode Reverse‑Recovery** (if Si MOSFET) | Fast reverse recovery when MOSFET turns on while diode conducts. | Adds extra switching loss and current spikes, potentially damaging the diode. |
-| **Driver Shoot‑through** | Insufficient dead‑time or mismatched rise/fall times. | Simultaneous conduction of high‑side and low‑side MOSFETs → catastrophic loss and possible device failure. |
-| **Inductor Saturation** | Core material driven into saturation at high load transients. | Loss of inductance → increased ripple, higher peak currents, higher conduction loss. |
-| **Electromigration in PCB Traces** | High RMS currents in power traces without adequate width/thermal relief. | Long‑term reliability degradation, possible open‑circuit. |
-| **Gate‑Oxide Stress** | Over‑voltage on gate driver (e.g., due to bootstrap charge pump ripple). | Shifts V_th, increases gate‑charge, adds loss, may cause failure. |
+| **MOSFET Over‑temperature** | Excess conduction or switching loss; insufficient heat‑spreading | Increased RDS(on) → runaway, possible thermal shutdown |
+| **Inductor Saturation** | Core material driven beyond B_sat due to high peak current | Loss spikes, current ripple increase, possible regulator instability |
+| **Dead‑time Mis‑tuning** | Too short → shoot‑through; too long → reverse‑conduction loss | Shoot‑through → catastrophic failure; long dead‑time → efficiency loss |
+| **Gate‑driver Ringing** | Improper layout, insufficient decoupling, high dV/dt | Additional switching loss, EMI, possible device overstress |
+| **Reverse‑Recovery of Body Diode** (if using non‑ideal MOSFETs) | Fast current reversal during dead‑time | Extra loss, voltage spikes, stress on MOSFET drain |
+| **Thermal‑runaway due to self‑heating** | Positive feedback between temperature and RDS(on) | Sudden efficiency drop, possible latch‑up |
+| **Package Delamination** | Repeated thermal cycling beyond margin | Increased θ_JA, eventual failure |
 
 ### 2.4 Practical Engineering Workflow  
 
-1. **Gather Design Inputs** (see Section 6).  
-2. **Select Candidate Devices** (MOSFET, driver, controller, inductor) and obtain their **datasheet parameters** (R_DS(on), Q_g, t_r/t_f, thermal resistances, etc.).  
-3. **Create a First‑Order Analytic Loss Model** using the equations in 2.2.  
-4. **Iterate**:  
-   * Adjust dead‑time, switching frequency, and inductor value to meet target efficiency.  
-   * Re‑calculate loss budget and temperature rise.  
-5. **Run SPICE‑level Simulations** (e.g., Cadence Spectre, LTspice) with a **behavioral MOSFET model** and **magnetic model** (core loss + copper loss).  
-   * Extract instantaneous switching loss, dead‑time loss, and reverse‑conduction loss.  
-   * Verify that simulated total loss matches analytic budget within ±5 %.  
-6. **Perform Electromagnetic/Transient‑Noise Simulations** to check for ringing that could increase switching loss or cause EMI.  
-7. **Thermal‑RC Simulation** (e.g., ANSYS Icepak, Cadence SiP Thermal) using the **power‑dissipation map** from step 5 to predict junction temperature under worst‑case load and ambient.  
-8. **Prototype Build** → **measure**:  
-   * Input/output power (using calibrated power meters).  
-   * Efficiency vs. load.  
-   * Junction temperature (via IR camera or on‑die sensor).  
-   * Switching waveforms (oscilloscope) to validate dead‑time and reverse‑conduction.  
-9. **Compare Measured Data** with analytic/simulation results.  
-10. **Update Design** (device sizing, layout, thermal vias) to achieve required temperature margin.  
-
-A **flowchart** is recommended for documentation, but is omitted here for brevity.
+1. **Define Operating Points** – List all required output rails, load currents, Vin range, switching frequency, target efficiency.  
+2. **Select Candidate Parts** – MOSFETs, inductors, gate‑driver IC, controller. Gather datasheet curves for RDS(on) vs. T, Q_g, t_r/t_f, core loss coefficients, θ_JA.  
+3. **Pre‑liminary Loss Calculation (Spreadsheet)** – Use the equations above to compute loss per component for each operating point (e.g., full‑load, half‑load, light‑load).  
+4. **Iterate Component Sizing** – Adjust MOSFET RDS(on) vs. Q_g trade‑off, inductor L and core size, dead‑time value to meet efficiency target.  
+5. **Thermal Simulation (e.g., ANSYS Icepak / Cadence SiP‑Thermal)** – Import loss values, apply package thermal resistance, evaluate Tj across the load range. Verify temperature margin ≥ 20 °C.  
+6. **Circuit‑level Transient Simulation** – Use a SPICE‑compatible model (e.g., PLECS, LTspice) with realistic MOSFET switching models, dead‑time, and gate‑driver. Extract dynamic loss (switching, reverse‑conduction).  
+7. **Layout‑aware Parasitic Extraction** – Post‑layout RC extraction for gate‑drive loop; re‑run transient simulation to capture ringing and additional loss.  
+8. **Prototype Fabrication** – Build a test board with the selected parts.  
+9. **Measurement Campaign** –  
+   * **DC efficiency** (input/output power meter) across load range.  
+   * **Switching loss** via calorimetric method or using a high‑speed current probe on the MOSFET drain.  
+   * **Inductor loss** via separate L‑test (measure DCR, core loss with a B‑H analyzer).  
+   * **Temperature** – Infrared camera or on‑die thermal sensor to validate Tj predictions.  
+10. **Iterate** – Compare measured loss breakdown to calculated values; refine models and component choices.  
 
 ### 2.5 Required Simulation / Measurement Evidence  
 
-| Evidence | Purpose | Typical Tool / Method |
-|----------|---------|-----------------------|
-| **Device‑level SPICE model validation** | Ensure MOSFET switching waveforms (t_r, t_f, V_DS) are realistic. | Cadence Spectre, LTspice, PDK model (if available). |
-| **Switching‑loss extraction** | Quantify P_sw, P_dt, P_rc. | Transient simulation with current/voltage probes; integrate instantaneous power over a switching period. |
-| **Inductor loss model** | Separate copper vs. core loss. | Manufacturer’s loss curves + magnetic‑simulation (e.g., FEMM, ANSYS Maxwell). |
-| **Gate‑driver loss calculation** | Verify Q_g·V·f and quiescent current. | SPICE simulation of driver block; measurement of gate‑charge current with a current probe. |
-| **Controller quiescent loss** | Confirm low‑power consumption. | Datasheet spec + measurement of supply current with no load. |
-| **Thermal RC network simulation** | Predict ΔT_j for worst‑case loss. | ANSYS Icepak, Cadence Voltus‑IC, or custom RC solver. |
-| **Efficiency sweep (load‑line)** | Validate total loss budget. | Power‑meter measurements across load steps (e.g., 10 %–100 % of I_OUT). |
-| **Junction temperature measurement** | Verify temperature margin. | On‑die temperature sensor readout, IR thermography, or thermocouple on the die‑attach. |
-| **EMI/EMC compliance check** | Ensure ringing does not cause hidden loss or regulatory failure. | Spectrum analyzer, near‑field probe, or simulation (EMC). |
-
-All above items must be **documented with raw data files, simulation netlists, and measurement setups**.
+| Evidence | Purpose | Status |
+|----------|---------|--------|
+| **Device‑level SPICE models** (MOSFET, driver, controller) | Accurate switching‑loss prediction | NOT PROVIDED |
+| **Inductor loss model** (Steinmetz parameters) | Core & copper loss estimation | NOT PROVIDED |
+| **Thermal resistance data** (θ_JA, θ_JC) for selected package | Junction‑temperature calculation | NOT PROVIDED |
+| **Calorimetric efficiency test** (input‑output power) | Validate total loss budget | NOT VERIFIED |
+| **Switching‑waveform capture** (gate‑drive, drain‑source) | Quantify t_r, t_f, dead‑time, reverse‑conduction | NOT VERIFIED |
+| **Temperature mapping** (IR camera or on‑die sensor) | Verify temperature margin | NOT VERIFIED |
+| **Dead‑time sweep** (measure efficiency vs. dead‑time) | Optimize dead‑time setting | NOT VERIFIED |
 
 ---
 
 ## 3. Design Risks  
 
-| Risk | Likelihood | Severity (Temp / Efficiency) | Mitigation |
-|------|------------|------------------------------|------------|
-| Under‑estimated switching loss due to inaccurate t_r/t_f | Medium | ↑ Junction temp > 30 °C, efficiency drop 1–2 % | Use measured gate‑drive waveforms; include parasitic inductance in simulation. |
-| Dead‑time too short → shoot‑through | Low | Catastrophic (device destruction) | Verify dead‑time with scope; add safety margin (≥ 10 ns). |
-| Inductor core saturates at peak load | Medium | Loss of regulation, spikes in I²R loss | Choose inductor with adequate saturation current; simulate transient load steps. |
-| Thermal resistance higher than assumed (PCB layout) | High | ΔT_j exceeds margin, reliability risk | Perform detailed thermal‑via and copper‑plane analysis; prototype thermal imaging. |
-| Body‑diode reverse‑recovery (Si MOSFET) adds hidden loss | Medium | Extra switching loss up to 10 % of P_sw | Prefer SiC MOSFETs with negligible reverse recovery or add snubber. |
-| Gate‑driver supply ripple → V_GS overshoot | Low | Increased Q_g, possible oxide stress | Add decoupling, low‑ESR caps; measure driver supply ripple. |
+| Risk | Probability | Severity | Mitigation |
+|------|-------------|----------|------------|
+| **Under‑estimated MOSFET switching loss** (due to optimistic t_r/t_f) | Medium | High (thermal runaway) | Use worst‑case t_r/t_f from datasheet; include safety factor 1.2 in loss budget |
+| **Inductor core loss higher than predicted** (material variance) | Medium | Medium | Select core with documented loss curves; prototype and measure core loss at target frequency |
+| **Dead‑time set too short** (shoot‑through) | Low | Critical | Implement programmable dead‑time with safety guard; verify with scope before full‑load |
+| **Gate‑driver ringing causing EMI and extra loss** | Medium | Medium | Add gate‑resistor, proper layout decoupling, snubber if needed |
+| **Thermal‑margin insufficient after packaging tolerances** | Medium | High | Use conservative θ_JA, add thermal pad or heat‑spreader; design for ≥ 20 °C margin |
+| **Controller quiescent current dominates at light load** | High (light‑load operation common) | Medium | Choose low‑Iq controller; enable sleep modes; verify with measurement |
 
 ---
 
 ## 4. Recommended Actions  
 
 1. **Collect Missing Design Inputs** (see Section 6).  
-2. **Select
+2. **Create a loss‑budget spreadsheet** using the equations above; populate with *worst‑case* datasheet numbers.  
+3. **Select a baseline MOSFET** (e.g., 40 V, 2 mΩ RDS(on) Si‑C MOSFET) and an inductor (e.g., 4.7 µH, 0.5 µΩ·cm copper, 0.3 T B_sat). Document all parameters.  
+4. **Run a first‑order thermal analysis** (Pin‑Pout = Ploss, Tj = Ta + Ploss·θ_JA). Verify margin ≥ 20 °C.  
+5. **Set up a SPICE simulation** with the selected parts; include dead‑time (30 ns) and reverse‑conduction model. Extract switching loss.  
+6. **Plan a prototype board** that allows insertion of temperature sensors (e.g., TSOT‑23 diode) near the MOSFETs and the inductor.  
+7. **Schedule measurement sessions**:  
+   * DC efficiency at 25 %/50 %/100 % load.  
+   * Switching‑loss calorimetry at full load.  
+   * Temperature sweep with ambient from 0 °C to 85 °C.  
+8. **Iterate**: If measured loss exceeds budget by > 5 % absolute, revisit component selection (lower RDS(on) or higher‑frequency inductor) and/or dead‑time.  
+
+---
+
+## 5. Required Verification Evidence  
+
+| Item | Description | Source |
+|------|-------------|--------|
+| **Device SPICE models** (MOSFET, driver, controller) | Include parasitic capacitances, temperature‑dependent RDS(on) | Vendor PDK / model library |
+| **Inductor loss data** (Steinmetz coefficients, DCR vs. T) | Manufacturer’s loss curves at target frequency | Vendor datasheet / test report |
+| **Package thermal resistance** (θ_JA, θ_JC) | Measured or vendor‑provided for the selected package |
 
 ### Simulation Result
 
@@ -649,122 +681,125 @@ All above items must be **documented with raw data files, simulation netlists, a
 
 ### AI Engineering Analysis
 
-**PMI – Multi‑Rail PMIC**  
-**Task P01 – Buck‑loop compensation review**  
+**PMI – Multi‑Rail PMIC – Buck‑Loop Compensation Review**  
+**Task ID:** P01 – Buck loop compensation review  
+**Prepared by:** Senior IC Design Engineer (assistant)  
+**Date:** 2026‑12‑15  
 
 ---
 
 ## 1. Executive Summary
-The buck regulator that will be used as the 1.2 V, 0‑3 A power stage of the Multi‑Rail PMIC must meet a stable loop over the full VIN range (5‑12 V) and load range.  The review focuses on the interaction among the **power‑stage pole**, the **ESR‑zero of the output filter**, the **LC double‑pole**, and the **compensation network**.  Because no schematic, PDK, netlist, or measured data were supplied, all quantitative results are **assumptions** and **must be verified** by simulation or silicon measurement.  The deliverable is a matrix of loop‑gain, crossover frequency, and phase‑margin for a set of representative operating points (minimum/maximum VIN, minimum/maximum load, and a mid‑point).  The report also lists the design equations, likely failure mechanisms, a practical workflow, the evidence that must be collected, and the missing design inputs that prevent a complete verification at this stage.
+The buck regulator that powers the 1.2 V rail (0‑3 A) must meet stability requirements over the full VIN range (5‑12 V) and across load‑step and process‑corner variations.  The review focuses on the interaction among the **power‑stage pole**, the **ESR‑zero of the output capacitor**, the **LC double‑pole** formed by the inductor‑capacitance network, and the **compensation network** (type‑II/III or RC‑feed‑forward).  
+
+Because no schematic, PDK, netlist, or measured data were supplied, **silicon‑level verification (post‑layout simulation or silicon measurement) is not available**.  All conclusions below are based on **standard buck‑converter theory**, the stated demonstration conditions (VIN = 5‑12 V, VOUT = 1.2 V, IOUT = 0‑3 A), and typical design assumptions that are explicitly flagged.  
+
+The deliverable is a **matrix of loop‑gain, crossover frequency, and phase‑margin** for a set of representative operating points (minimum/maximum VIN, minimum/maximum load, typical/fast/slow process corners).  The matrix must be populated with **real simulation or measurement data** before sign‑off; the present document only defines the required evidence and the workflow to obtain it.
 
 ---
 
 ## 2. Engineering Analysis  
 
 ### 2.1 Problem Definition  
-- **Goal:** Verify that the buck regulator’s control loop is stable for all specified conditions and that the compensation network correctly cancels the dominant poles while providing adequate phase margin (≥45°) and sufficient gain‑bandwidth product (GBW) to meet transient‑response targets.  
-- **Key elements to be examined:**  
-
-| Element | Typical effect on loop | Design focus |
-|---------|-----------------------|--------------|
-| Power‑stage pole (Rp‑L) | First‑order pole at the output of the power MOSFET/inductor pair. | Ensure crossover is well above this pole (≈ 1/5‑1/10 of the pole frequency). |
-| ESR zero (R<sub>ESR</sub>·C<sub>OUT</sub>) | Introduces a zero that can be used to boost phase. | Choose output‑capacitor ESR to place zero near the LC pole or crossover. |
-| LC double‑pole (L‑C<sub>OUT</sub>) | Second‑order pole that can cause a rapid phase drop. | Compensate with a zero (or lead‑lag) to keep phase margin. |
-| Compensation network (type‑II, type‑III, etc.) | Provides required zeros/poles to shape loop. | Select component values to satisfy gain‑margin targets across VIN/load. |
+| Item | Description |
+|------|-------------|
+| **Goal** | Verify that the buck regulator remains stable (phase margin ≥ 45°) for all VIN, load, and process corners while meeting transient‑response specifications. |
+| **Scope** | Review of the **power‑stage transfer function**, the **ESR zero**, the **LC double pole**, and the **compensation network**. |
+| **Constraints** | - Demonstration conditions only (VIN 5‑12 V, VOUT 1.2 V, IOUT 0‑3 A). <br>- No product‑level specifications (e.g., ripple, transient overshoot) are provided. |
+| **Deliverable** | Loop‑gain (|T(jω)|), crossover frequency (f_c), phase margin (PM) for a **load/corner matrix** (minimum/maximum VIN × minimum/maximum load × TT/FF/SS). |
 
 ### 2.2 Relevant Design Equations & Assumptions  
 
-| Symbol | Meaning | Typical Equation | Assumption (if any) |
-|--------|---------|------------------|---------------------|
-| \(V_{IN}\) | Input voltage | 5 V – 12 V (design range) | Nominal values: 5 V (min), 12 V (max) |
-| \(V_{OUT}\) | Output voltage | 1.2 V (fixed) | – |
-| \(I_{OUT}\) | Load current | 0 – 3 A | Representative points: 0 A, 1.5 A, 3 A |
-| \(L\) | Inductor value | Chosen to keep ripple ≤ 30 % of I<sub>OUT</sub> | Assume L = 2.2 µH (typical for 3 A, 1.2 V) |
-| \(C_{OUT}\) | Output capacitance | Set to meet ripple & transient spec | Assume C<sub>OUT</sub> = 22 µF (X5R) |
-| \(R_{ESR}\) | ESR of output capacitor | 10 mΩ – 30 mΩ (depends on part) | Assume 15 mΩ |
-| \(f_{p,LC}\) | LC double‑pole frequency | \(f_{p,LC}= \frac{1}{2\pi\sqrt{L C_{OUT}}}\) | Using L = 2.2 µH, C = 22 µF → **≈ 1 kHz** (NOT VERIFIED) |
-| \(f_{z,ESR}\) | ESR zero frequency | \(f_{z,ESR}= \frac{1}{2\pi R_{ESR} C_{OUT}}\) | With R<sub>ESR</sub>=15 mΩ, C=22 µF → **≈ 480 Hz** (NOT VERIFIED) |
-| \(f_{p,SW}\) | Power‑stage (R‑L) pole | \(f_{p,SW}= \frac{R_{DS(on)}}{2\pi L}\) (approx) | Assume MOSFET R<sub>DS(on)</sub> = 30 mΩ → **≈ 2.2 kHz** (NOT VERIFIED) |
-| \(f_{c}\) | Desired crossover frequency | 0.1 – 0.2 × \(f_{p,LC}\) (typical) or 1/5 × \(f_{p,SW}\) | Target **≈ 200 kHz** (common for 3 A buck) – to be validated. |
-| Phase‑margin (PM) | \(PM = 180° + \angle L(j\omega_c)\) | Target ≥ 45° | – |
-| Gain‑margin (GM) | \(GM = -20\log_{10}|L(j\omega_{180})|\) | Target ≥ 6 dB | – |
+| Symbol | Meaning | Typical Equation |
+|--------|---------|------------------|
+| **V<sub>in</sub>**, **V<sub>out</sub>** | Input / output voltage | – |
+| **I<sub>out</sub>** | Load current | – |
+| **L** | Inductor value | Chosen to satisfy ΔI<sub>L</sub> ≈ 20‑30 % of I<sub>out, max</sub>  →  ΔI<sub>L</sub> = (V<sub>in</sub>‑V<sub>out</sub>)·D / (L·f<sub>sw</sub>) |
+| **C<sub>out</sub>** | Output capacitance (including ESR) | – |
+| **R<sub>ESR</sub>** | ESR of C<sub>out</sub> | – |
+| **f<sub>sw</sub>** | Switching frequency | Assumed 1 MHz (typical for 1.2 V rail) – **ASSUMPTION** |
+| **D** | Duty cycle = V<sub>out</sub>/V<sub>in</sub> | – |
+| **R<sub>load</sub>** | Load resistance = V<sub>out</sub>/I<sub>out</sub> | – |
+| **G<sub>vd</sub>(s)** | Control‑to‑output plant (power stage) |  G<sub>vd</sub>(s) = \(\frac{V_{out}}{V_{ref}}\) ≈ \(\frac{V_{in}}{1 + s/(2πf_{ESR})} \cdot \frac{1}{1 + s/(2πf_{LC})}\) (simplified) |
+| **f<sub>ESR</sub>** | ESR zero frequency | f<sub>ESR</sub> = 1/(2π·R<sub>ESR</sub>·C<sub>out</sub>) |
+| **f<sub>LC</sub>** | LC double‑pole frequency | f<sub>LC</sub> = 1/(2π·√(L·C<sub>out</sub>)) |
+| **f<sub>p,ESR</sub>** | ESR pole (if ESR is small) | ≈ 0 (often ignored) |
+| **Compensation transfer function** (type‑II) | H(s) = (1 + s/ω<sub>z</sub>)/(1 + s/ω<sub>p1</sub>)·(1/(1 + s/ω<sub>p2</sub>)) | Zero placed near f<sub>ESR</sub> or f<sub>LC</sub> – **ASSUMPTION** |
+| **Loop gain** | T(s) = H(s)·G<sub>vd</sub>(s)·G<sub>fb</sub> | G<sub>fb</sub> = 1/V<sub>ref</sub> (feedback divider) – **ASSUMPTION** |
+| **Phase margin** | PM = 180° + ∠T(jf<sub>c</sub>) | – |
+| **Crossover frequency** | f<sub>c</sub> where |T(jf<sub>c</sub>)| = 0 dB | – |
 
-> **Assumption note:** The numerical values above are illustrative placeholders derived from typical component selections for a 1.2 V/3 A buck. They have **not been verified** with the actual design netlist or silicon.
+**Key Assumptions (clearly flagged):**  
+
+1. **Switching frequency** f<sub>sw</sub> = 1 MHz (typical for low‑voltage rail). **NOT VERIFIED**.  
+2. **Inductor value** L ≈ 2.2 µH (chosen to give ≈30 % ripple at I<sub>out,max</sub> and VIN = 5 V). **NOT VERIFIED**.  
+3. **Output capacitance** C<sub>out</sub> ≈ 22 µF (e.g., 10 µF X5R + 12 µF ceramic). **NOT VERIFIED**.  
+4. **ESR** R<sub>ESR</sub> ≈ 10 mΩ (typical for X5R). **NOT VERIFIED**.  
+5. **Feedback divider ratio** set for 1.2 V output (e.g., V<sub>ref</sub> = 0.6 V). **NOT VERIFIED**.  
+
+All subsequent numeric calculations that use these numbers are **illustrative only** and must be replaced by data from the actual design.
 
 ### 2.3 Likely Failure Mechanisms  
 
-| Mechanism | Cause | Symptom | Mitigation (design) |
-|-----------|-------|---------|----------------------|
-| **Insufficient phase margin** | Crossover placed too close to LC pole or ESR zero mis‑aligned | Oscillation, ringing, overshoot | Move compensation zero, increase ESR or add series resistor, adjust compensation pole. |
-| **Excessive crossover frequency** | Loop gain too high at high frequency → interaction with MOSFET parasitics | Sub‑harmonic oscillation, EMI spikes | Limit f<sub>c</sub> to ≤ 1/5 × f<sub>SW</sub>, add RC snubber. |
-| **Load‑step instability** | Loop gain drops at high load due to reduced output‑cap effective ESR | Large voltage droop, long recovery | Ensure gain‑bandwidth is sufficient at max load; consider adaptive biasing. |
-| **Vin‑dependent pole shift** | V<sub>IN</sub> change alters duty cycle → changes effective R‑L pole | Different stability at VIN = 5 V vs 12 V | Verify loop at both extremes; possibly use feed‑forward to flatten gain. |
-| **ESR‑zero drift** | Temperature or aging changes ESR → zero moves | Phase margin variation over temperature | Choose capacitor with stable ESR, or add a small series resistor to set a deterministic zero. |
-| **Inductor saturation** | Current > saturation current → L drops → pole moves up | Loop gain increase, possible oscillation | Verify inductor I<sub>sat</sub> > 3 A + margin; add current limit. |
-| **PCB parasitics** | Stray inductance/resistance in sense network | Unmodelled poles/zeros → unexpected behavior | Careful layout, use Kelvin sense, include parasitics in simulation. |
+| Mechanism | Description | Impact on Loop Stability |
+|-----------|-------------|--------------------------|
+| **Insufficient phase margin** (PM < 45°) | Caused by crossover frequency too close to the LC pole or ESR zero, or by an under‑compensated network. | Overshoot, ringing, possible oscillation. |
+| **Excessive crossover frequency** (f<sub>c</sub> > 0.1·f<sub>sw</sub>) | Loop bandwidth approaching switching frequency leads to sub‑harmonic oscillation. | Instability, increased EMI. |
+| **ESR variation** (temperature, aging) | ESR may drop (ceramic) or rise (electrolytic) shifting the zero. | Phase‑margin drift, possible loss of stability at low ESR. |
+| **Process corner shift** (TT, FF, SS) | L, C, R<sub>ESR</sub>, and transistor gain vary, moving poles/zeros. | Loop gain variation → PM swing. |
+| **Load‑step transient** (0 → 3 A) | Large step changes the effective output resistance, moving the LC pole. | Transient overshoot/undershoot, possible ringing. |
+| **Input‑voltage step** (12 → 5 V) | Changes duty cycle and effective R<sub>DS(on)</sub> of the high‑side MOSFET, altering the plant gain. | Loop‑gain variation, possible instability at low VIN. |
+| **Parasitic inductance/resistance** (PCB, package) | Adds extra poles/zeros not accounted for in schematic. | Unexpected phase‑margin loss. |
 
 ### 2.4 Practical Engineering Workflow  
 
-1. **Collect Design Inputs** (see Section 6).  
-2. **Create a SPICE netlist** of the buck stage (switch, diode, inductor, output cap, ESR, sense network).  
-3. **Define a set of operating points** (VIN‑min/typ/max × IOUT‑min/typ/max). Recommended matrix:  
+1. **Gather Design Data**  
+   - Obtain the **schematic** (including inductor, output caps, ESR data, feedback network).  
+   - Acquire **process design kit (PDK)** models for the power MOSFETs, diode, and passive components.  
+   - Record **target switching frequency**, **control‑loop architecture** (voltage‑mode, current‑mode, etc.).  
 
-| VIN (V) | IOUT (A) | Comment |
-|--------|----------|---------|
-| 5      | 0        | Light‑load, low‑Vin |
-| 5      | 3        | Full‑load, low‑Vin |
-| 12     | 0        | Light‑load, high‑Vin |
-| 12     | 3        | Full‑load, high‑Vin |
-| 8.5    | 1.5      | Mid‑point (typical) |
+2. **Create a Pre‑Layout SPICE Netlist**  
+   - Use the PDK models; insert **parasitic extraction** (package, PCB) if available.  
+   - Define **operating‑point sweeps**: VIN = {5 V, 12 V}; IOUT = {0 A, 1.5 A, 3 A}; Process = {TT, FF, SS}.  
 
-4. **Run AC small‑signal analysis** for each point to extract:  
-   - Loop gain magnitude/phase vs frequency.  
-   - Crossover frequency (|L| = 0 dB).  
-   - Phase margin at crossover.  
-   - Gain margin at –180°.  
-5. **Plot a “load/corner matrix”** (Bode plots over‑laid, or a table of f<sub>c</sub>/PM/GM).  
-6. **Iterate compensation** (add/remove zeros/poles, adjust R‑C values) until all points meet the acceptance criteria (PM ≥ 45°, GM ≥ 6 dB, f<sub>c</sub> within target range).  
-7. **Transient simulation** (step load from 0 → 3 A and back) to verify overshoot/settling.  
-8. **Monte‑Carlo / Corner analysis** (process, temperature, component tolerances) to confirm robustness.  
-9. **Silicon validation** (once silicon is available):  
-   - Bode measurement with network analyzer or injection method.  
-   - Load‑step transient measurement.  
-   - Temperature sweep.  
-10. **Document results** in the required matrix and update the design specification.
+3. **Analytical Pole‑Zero Estimation**  
+   - Compute f<sub>ESR</sub>, f<sub>LC</sub>, and the **power‑stage pole** (≈ f<sub>LC</sub>/Q).  
+   - Choose compensation zero (ω<sub>z</sub>) ≈ 0.5·f<sub>ESR</sub> (if ESR‑zero is dominant) or ≈ f<sub>LC</sub> (if ESR is very low).  
+   - Set compensation poles (ω<sub>p1</sub>, ω<sub>p2</sub>) to place crossover at **0.1–0.2·f<sub>sw</sub>**.  
+
+4. **Loop‑Gain Simulation (AC Analysis)**  
+   - Run **small‑signal AC** sweep (10 Hz – 10 MHz) for each corner point.  
+   - Extract **|T(jω)|**, **phase**, **crossover frequency**, **phase margin**.  
+   - Populate the **load/corner matrix**.  
+
+5. **Transient Verification**  
+   - Perform **large‑signal transient** simulations: <br>   • Load step 0 → 3 A (10 µs rise). <br>   • Input step 12 → 5 V (10 µs).  
+   - Verify overshoot/undershoot < 10 % (or per spec).  
+
+6. **Monte‑Carlo / Corner‑Sweep**  
+   - Include **component tolerances** (C, ESR, L, MOSFET V<sub>th</sub>, R<sub>DS(on)</sub>) and **process variation**.  
+   - Confirm **PM ≥ 45°** for > 95 % of runs.  
+
+7. **Layout Extraction (if layout exists)**  
+   - Extract **post‑layout S‑parameters** and **parasitic netlist**.  
+   - Re‑run AC/Transient to verify that parasitics have not degraded stability.  
+
+8. **Silicon Validation (once silicon is available)**  
+   - Measure **Bode plot** using a network analyzer or a built‑in test‑point (e.g., “loop‑gain test mode”).  
+   - Compare measured matrix to simulation; iterate compensation if needed.  
+
+9. **Documentation**  
+   - Store all simulation files, corner‑matrix tables, and measurement reports in the project repository.  
+   - Update the **design review checklist** with the verified loop‑gain data.  
 
 ### 2.5 Required Simulation / Measurement Evidence  
 
-| Evidence | Purpose | Typical Method |
-|----------|---------|----------------|
-| **AC Loop‑gain Bode plots** (magnitude & phase) for each matrix point | Verify PM, GM, f<sub>c</sub> | SPICE AC analysis; on silicon – small‑signal injection (voltage‑divider or current‑injection). |
-| **Crossover‑frequency table** (VIN vs IOUT) | Show that f<sub>c</sub> stays within design window | Extract from Bode data. |
-| **Phase‑margin table** (VIN vs IOUT) | Confirm ≥ 45° across envelope | Extract from Bode data. |
-| **Gain‑margin table** | Confirm ≥ 6 dB | Extract from Bode data. |
-| **Transient load‑step response** (0 → 3 A, 3 → 0 A) at min/max VIN | Verify overshoot < 10 % (example spec) and settling < 2 µs | SPICE transient; silicon – oscilloscope with fast load switch. |
-| **Temperature sweep results** (−40 °C to 125 °C) | Ensure stability over temperature | Silicon measurement; Monte‑Carlo simulation for model. |
-| **Monte‑Carlo / worst‑case corner plots** | Demonstrate robustness to component tolerances | SPICE parametric sweep. |
-| **ESR‑zero verification** (measure R<sub>ESR</sub> vs temperature) | Confirm zero location is as assumed | LCR meter on the actual output capacitor. |
-
-> **Note:** Because no netlist, PDK, or measured data were supplied, **all the above evidence is currently *not available***. The report therefore marks the quantitative values as **NOT VERIFIED** and recommends generating them in the next design iteration.
-
----
-
-## 3. Design Risks  
-
-| Risk | Impact | Likelihood (pre‑mitigation) | Mitigation |
-|------|--------|----------------------------|------------|
-| **Loop instability at VIN = 5 V, IOUT = 3 A** (pole moves up) | Device may oscillate, causing EMI and possible damage | Medium | Verify pole location with accurate MOSFET R<sub>DS(on)</sub> model; add feed‑forward or adjust compensation. |
-| **ESR‑zero drift with temperature** | Phase margin could drop at high temperature | Medium | Choose capacitor with low‑temperature‑coefficient ESR or add a small series resistor to set a deterministic zero. |
-| **Inductor saturation at peak load** | Effective L drops → loop gain rises → possible ringing | Low‑Medium (depends on inductor selection) | Verify I<sub>sat</sub> > 3 A × 1.2 × margin; select appropriate core. |
-| **PCB parasitic causing extra pole** | Unexpected phase loss, especially at high f<sub>c</sub> | Medium | Include parasitic extraction in simulation; keep sense node short. |
-| **Compensation network component tolerance** (e.g., 5 % resistors) | Variation in zero/pole locations → worst‑case PM < 45° | Medium | Use 1 % resistors, 5 % capacitors; perform Monte‑Carlo analysis. |
-| **Lack of silicon‑level verification** (current status) | Design may pass simulation but fail on silicon | High (present) | Prioritize silicon test‑chip or engineering sample; schedule measurement plan. |
-
----
-
-## 4. Recommended Actions  
-
-1. **Gather missing design inputs** (Section 6).
+| Evidence | Description | Typical Tool | Status |
+|----------|-------------|--------------|--------|
+| **Pre‑layout AC Bode plots** (|T| & phase) for each VIN/load/TT‑FF‑SS point | Shows loop‑gain, f<sub>c</sub>, PM | Cadence Spectre, HSPICE, LTspice | **NOT VERIFIED** |
+| **Post‑layout AC Bode plots** (including extracted parasitics) | Confirms that layout does not degrade stability | Same as above + Mentor/Calibre extraction | **NOT VERIFIED** |
+| **Transient load‑step response** (0 → 3 A) | Overshoot/settling time | Transient simulation | **NOT VERIFIED** |
+| **Transient input‑step response** (12 → 5 V) | Verify robustness to VIN dips | Transient simulation | **NOT VERIFIED** |
+| **Monte‑Carlo statistical PM distribution** | Probability of meeting PM ≥ 45° | Monte‑Carlo run (≥
 
 ### Simulation Result
 
