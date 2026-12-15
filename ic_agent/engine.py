@@ -669,70 +669,54 @@ def run_ai_analysis(
 # NGSPICE SIMULATION
 # ------------------------------------------------------------
 
-def invoke_ngspice(task: Dict[str, Any]) -> Dict[str, Any]:
+
+def invoke_ngspice(task):
     """
-    Invoke the project's ngspice_runner.
+    呼叫已確認的 ngspice_runner 介面：
 
-    Expected preferred interface:
-        run_ngspice(task)
-
-    The adapter also supports common keyword-based interfaces.
+        run_ngspice(
+            netlist,
+            task_id="unknown",
+            timeout=120
+        )
     """
 
     if run_ngspice is None:
         return {
             "status": "NOT_AVAILABLE",
-            "error": "ngspice_runner.run_ngspice is unavailable.",
+            "verified": False,
+            "message": "ngspice_runner is unavailable."
+        }
+
+    netlist = task.get("spice_netlist")
+
+    if not isinstance(netlist, str) or not netlist.strip():
+        return {
+            "status": "NOT_CONFIGURED",
+            "verified": False,
+            "message": "SPICE Netlist is empty."
         }
 
     try:
-        signature = inspect.signature(run_ngspice)
-        parameters = signature.parameters
-
-        # Preferred interface: a task dictionary.
-        if len(parameters) == 1:
-            parameter = next(iter(parameters.values()))
-
-            if parameter.kind in (
-                inspect.Parameter.POSITIONAL_ONLY,
-                inspect.Parameter.POSITIONAL_OR_KEYWORD,
-            ):
-                return run_ngspice(task)
-
-        available = {
-            "task": task,
-            "netlist": task.get("spice_netlist"),
-            "spice_netlist": task.get("spice_netlist"),
-            "netlist_path": task.get("spice_netlist"),
-            "output_dir": str(
-                REPORTS / "simulations" / normalize_task_id(task)
-            ),
-            "task_id": normalize_task_id(task),
-        }
-
-        kwargs = {}
-
-        for name, parameter in parameters.items():
-            if name in available:
-                kwargs[name] = available[name]
-            elif parameter.default is inspect.Parameter.empty:
-                raise TypeError(
-                    "Unsupported required ngspice_runner parameter: "
-                    f"{name}"
-                )
-
-        return run_ngspice(**kwargs)
+        return run_ngspice(
+            netlist=netlist,
+            task_id=normalize_task_id(task),
+            timeout=safe_int(
+                task.get("simulation_timeout", 120),
+                120
+            )
+        )
 
     except Exception as exc:
         logger.exception(
             "ngspice execution failed for task %s",
-            task.get("id"),
+            task.get("id")
         )
 
         return {
-            "status": "FAILED",
-            "error": str(exc),
-            "traceback": traceback.format_exc(),
+            "status": "EXECUTION_ERROR",
+            "verified": False,
+            "message": str(exc)
         }
 
 
@@ -829,7 +813,6 @@ def run_single_simulation(
             "simulation_result": simulation_result,
             "error": str(exc),
         }
-
 
 # ------------------------------------------------------------
 # OTA PVT SWEEP
