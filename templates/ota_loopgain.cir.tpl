@@ -1,4 +1,3 @@
-
 * ============================================================
 * OTA PVT LOOP GAIN TESTBENCH TEMPLATE
 * Variables are substituted by ota_pvt_sweep.py
