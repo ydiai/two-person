@@ -131,6 +131,14 @@ def choose_tasks(state, date_key):
                 "technical_context": item.get(
                     "technical_context", ""
                 ),
+                
+                "simulation_enabled": item.get(
+                "simulation_enabled", False
+                ),
+                
+                "spice_netlist": item.get(
+                    "spice_netlist", ""
+                ),
 
                 "priority": item.get("priority", 3),
                 "estimated_hours": item.get("hours", 0),
