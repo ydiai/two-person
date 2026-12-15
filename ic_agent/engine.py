@@ -723,7 +723,14 @@ def execute():
 
         task["evidence"] = analysis["evidence"]
         task["provider"] = analysis["provider"]
-
+        task["spice_result"] = analysis.get(
+            "spice_result",
+            {
+                "status": "NOT_CONFIGURED",
+                "verified": False
+            }
+        )
+        
         task["verification_status"] = "NOT VERIFIED"
 
         if status == "BLOCKED":
