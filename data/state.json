@@ -546,7 +546,9 @@
       "project_id": "PMI",
       "project_name": "Multi-Rail PMIC",
       "domain": "PMIC",
-      "status": "PENDING"
+      "status": "COMPLETED",
+      "last_execution_at": "2026-12-15T08:04:29+00:00",
+      "last_execution_status": "NOT_VERIFIED"
     },
     {
       "id": "P02",
@@ -572,7 +574,9 @@
       "project_id": "PMI",
       "project_name": "Multi-Rail PMIC",
       "domain": "PMIC",
-      "status": "PENDING"
+      "status": "COMPLETED",
+      "last_execution_at": "2026-12-15T08:04:29+00:00",
+      "last_execution_status": "NOT_VERIFIED"
     },
     {
       "id": "C01",
@@ -585,7 +589,9 @@
       "project_id": "ASIC",
       "project_name": "Compute ASIC Tapeout",
       "domain": "ASIC",
-      "status": "PENDING"
+      "status": "COMPLETED",
+      "last_execution_at": "2026-12-15T08:04:29+00:00",
+      "last_execution_status": "NOT_VERIFIED"
     },
     {
       "id": "C02",
@@ -598,7 +604,9 @@
       "project_id": "ASIC",
       "project_name": "Compute ASIC Tapeout",
       "domain": "ASIC",
-      "status": "PENDING"
+      "status": "COMPLETED",
+      "last_execution_at": "2026-12-15T08:04:28+00:00",
+      "last_execution_status": "NOT_VERIFIED"
     },
     {
       "id": "C03",
@@ -611,7 +619,9 @@
       "project_id": "ASIC",
       "project_name": "Compute ASIC Tapeout",
       "domain": "ASIC",
-      "status": "PENDING"
+      "status": "COMPLETED",
+      "last_execution_at": "2026-12-15T08:04:28+00:00",
+      "last_execution_status": "NOT_VERIFIED"
     },
     {
       "id": "R01",
@@ -665,8 +675,9 @@
       "project_id": "ASIC",
       "project_name": "Compute ASIC Tapeout",
       "domain": "ASIC",
-      "status": "DISPATCHED",
-      "dispatched_at": "2026-12-15T08:02:08+00:00"
+      "status": "COMPLETED",
+      "dispatched_at": "2026-12-15T08:02:08+00:00",
+      "last_execution_at": "2026-12-15T08:04:28+00:00"
     },
     {
       "id": "C03",
@@ -679,8 +690,9 @@
       "project_id": "ASIC",
       "project_name": "Compute ASIC Tapeout",
       "domain": "ASIC",
-      "status": "DISPATCHED",
-      "dispatched_at": "2026-12-15T08:02:08+00:00"
+      "status": "COMPLETED",
+      "dispatched_at": "2026-12-15T08:02:08+00:00",
+      "last_execution_at": "2026-12-15T08:04:28+00:00"
     },
     {
       "id": "C01",
@@ -693,8 +705,9 @@
       "project_id": "ASIC",
       "project_name": "Compute ASIC Tapeout",
       "domain": "ASIC",
-      "status": "DISPATCHED",
-      "dispatched_at": "2026-12-15T08:02:08+00:00"
+      "status": "COMPLETED",
+      "dispatched_at": "2026-12-15T08:02:08+00:00",
+      "last_execution_at": "2026-12-15T08:04:29+00:00"
     },
     {
       "id": "P03",
@@ -707,8 +720,9 @@
       "project_id": "PMI",
       "project_name": "Multi-Rail PMIC",
       "domain": "PMIC",
-      "status": "DISPATCHED",
-      "dispatched_at": "2026-12-15T08:02:08+00:00"
+      "status": "COMPLETED",
+      "dispatched_at": "2026-12-15T08:02:08+00:00",
+      "last_execution_at": "2026-12-15T08:04:29+00:00"
     },
     {
       "id": "P01",
@@ -721,13 +735,140 @@
       "project_id": "PMI",
       "project_name": "Multi-Rail PMIC",
       "domain": "PMIC",
-      "status": "DISPATCHED",
-      "dispatched_at": "2026-12-15T08:02:08+00:00"
+      "status": "COMPLETED",
+      "dispatched_at": "2026-12-15T08:02:08+00:00",
+      "last_execution_at": "2026-12-15T08:04:29+00:00"
     }
   ],
-  "execution_history": [],
-  "manager_reviews": [],
-  "updated_at": "2026-12-15T08:02:08+00:00",
+  "execution_history": [
+    {
+      "date": "2026-12-15",
+      "timestamp": "2026-12-15T08:04:29+00:00",
+      "task_count": 5,
+      "execution_results": [
+        {
+          "task_id": "C02",
+          "project_id": "ASIC",
+          "domain": "ASIC",
+          "ai_analysis": {
+            "status": "FAILED",
+            "provider": "NONE",
+            "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
+            "evidence_level": "NOT_VERIFIED",
+            "timestamp": "2026-12-15T08:04:28+00:00",
+            "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
+          },
+          "simulation_result": {
+            "status": "NOT_ENABLED",
+            "overall_status": "NOT_VERIFIED",
+            "evidence_level": "NOT_VERIFIED",
+            "message": "Simulation is disabled. Only AI engineering analysis was performed."
+          },
+          "execution_timestamp": "2026-12-15T08:04:28+00:00",
+          "workflow_status": "COMPLETED"
+        },
+        {
+          "task_id": "C03",
+          "project_id": "ASIC",
+          "domain": "ASIC",
+          "ai_analysis": {
+            "status": "FAILED",
+            "provider": "NONE",
+            "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
+            "evidence_level": "NOT_VERIFIED",
+            "timestamp": "2026-12-15T08:04:28+00:00",
+            "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
+          },
+          "simulation_result": {
+            "status": "NOT_ENABLED",
+            "overall_status": "NOT_VERIFIED",
+            "evidence_level": "NOT_VERIFIED",
+            "message": "Simulation is disabled. Only AI engineering analysis was performed."
+          },
+          "execution_timestamp": "2026-12-15T08:04:28+00:00",
+          "workflow_status": "COMPLETED"
+        },
+        {
+          "task_id": "C01",
+          "project_id": "ASIC",
+          "domain": "ASIC",
+          "ai_analysis": {
+            "status": "FAILED",
+            "provider": "NONE",
+            "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
+            "evidence_level": "NOT_VERIFIED",
+            "timestamp": "2026-12-15T08:04:29+00:00",
+            "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
+          },
+          "simulation_result": {
+            "status": "NOT_ENABLED",
+            "overall_status": "NOT_VERIFIED",
+            "evidence_level": "NOT_VERIFIED",
+            "message": "Simulation is disabled. Only AI engineering analysis was performed."
+          },
+          "execution_timestamp": "2026-12-15T08:04:29+00:00",
+          "workflow_status": "COMPLETED"
+        },
+        {
+          "task_id": "P03",
+          "project_id": "PMI",
+          "domain": "PMIC",
+          "ai_analysis": {
+            "status": "FAILED",
+            "provider": "NONE",
+            "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
+            "evidence_level": "NOT_VERIFIED",
+            "timestamp": "2026-12-15T08:04:29+00:00",
+            "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
+          },
+          "simulation_result": {
+            "status": "NOT_ENABLED",
+            "overall_status": "NOT_VERIFIED",
+            "evidence_level": "NOT_VERIFIED",
+            "message": "Simulation is disabled. Only AI engineering analysis was performed."
+          },
+          "execution_timestamp": "2026-12-15T08:04:29+00:00",
+          "workflow_status": "COMPLETED"
+        },
+        {
+          "task_id": "P01",
+          "project_id": "PMI",
+          "domain": "PMIC",
+          "ai_analysis": {
+            "status": "FAILED",
+            "provider": "NONE",
+            "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
+            "evidence_level": "NOT_VERIFIED",
+            "timestamp": "2026-12-15T08:04:29+00:00",
+            "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
+          },
+          "simulation_result": {
+            "status": "NOT_ENABLED",
+            "overall_status": "NOT_VERIFIED",
+            "evidence_level": "NOT_VERIFIED",
+            "message": "Simulation is disabled. Only AI engineering analysis was performed."
+          },
+          "execution_timestamp": "2026-12-15T08:04:29+00:00",
+          "workflow_status": "COMPLETED"
+        }
+      ],
+      "manager_review": {
+        "status": "COMPLETED",
+        "provider": "GROQ_OR_CONFIGURED_PROVIDER",
+        "summary": "",
+        "timestamp": "2026-12-15T08:04:29+00:00"
+      }
+    }
+  ],
+  "manager_reviews": [
+    {
+      "status": "COMPLETED",
+      "provider": "GROQ_OR_CONFIGURED_PROVIDER",
+      "summary": "",
+      "timestamp": "2026-12-15T08:04:29+00:00"
+    }
+  ],
+  "updated_at": "2026-12-15T08:04:29+00:00",
   "dispatch_history": [
     {
       "date": "2026-12-15",

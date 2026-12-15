@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-15",
+  "execution_results": [
+    {
+      "task_id": "C02",
+      "project_id": "ASIC",
+      "domain": "ASIC",
+      "ai_analysis": {
+        "status": "FAILED",
+        "provider": "NONE",
+        "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
+        "evidence_level": "NOT_VERIFIED",
+        "timestamp": "2026-12-15T08:04:28+00:00",
+        "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
+      },
+      "simulation_result": {
+        "status": "NOT_ENABLED",
+        "overall_status": "NOT_VERIFIED",
+        "evidence_level": "NOT_VERIFIED",
+        "message": "Simulation is disabled. Only AI engineering analysis was performed."
+      },
+      "execution_timestamp": "2026-12-15T08:04:28+00:00",
+      "workflow_status": "COMPLETED"
+    },
+    {
+      "task_id": "C03",
+      "project_id": "ASIC",
+      "domain": "ASIC",
+      "ai_analysis": {
+        "status": "FAILED",
+        "provider": "NONE",
+        "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
+        "evidence_level": "NOT_VERIFIED",
+        "timestamp": "2026-12-15T08:04:28+00:00",
+        "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
+      },
+      "simulation_result": {
+        "status": "NOT_ENABLED",
+        "overall_status": "NOT_VERIFIED",
+        "evidence_level": "NOT_VERIFIED",
+        "message": "Simulation is disabled. Only AI engineering analysis was performed."
+      },
+      "execution_timestamp": "2026-12-15T08:04:28+00:00",
+      "workflow_status": "COMPLETED"
+    },
+    {
+      "task_id": "C01",
+      "project_id": "ASIC",
+      "domain": "ASIC",
+      "ai_analysis": {
+        "status": "FAILED",
+        "provider": "NONE",
+        "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
+        "evidence_level": "NOT_VERIFIED",
+        "timestamp": "2026-12-15T08:04:29+00:00",
+        "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
+      },
+      "simulation_result": {
+        "status": "NOT_ENABLED",
+        "overall_status": "NOT_VERIFIED",
+        "evidence_level": "NOT_VERIFIED",
+        "message": "Simulation is disabled. Only AI engineering analysis was performed."
+      },
+      "execution_timestamp": "2026-12-15T08:04:29+00:00",
+      "workflow_status": "COMPLETED"
+    },
+    {
+      "task_id": "P03",
+      "project_id": "PMI",
+      "domain": "PMIC",
+      "ai_analysis": {
+        "status": "FAILED",
+        "provider": "NONE",
+        "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
+        "evidence_level": "NOT_VERIFIED",
+        "timestamp": "2026-12-15T08:04:29+00:00",
+        "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
+      },
+      "simulation_result": {
+        "status": "NOT_ENABLED",
+        "overall_status": "NOT_VERIFIED",
+        "evidence_level": "NOT_VERIFIED",
+        "message": "Simulation is disabled. Only AI engineering analysis was performed."
+      },
+      "execution_timestamp": "2026-12-15T08:04:29+00:00",
+      "workflow_status": "COMPLETED"
+    },
+    {
+      "task_id": "P01",
+      "project_id": "PMI",
+      "domain": "PMIC",
+      "ai_analysis": {
+        "status": "FAILED",
+        "provider": "NONE",
+        "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
+        "evidence_level": "NOT_VERIFIED",
+        "timestamp": "2026-12-15T08:04:29+00:00",
+        "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
+      },
+      "simulation_result": {
+        "status": "NOT_ENABLED",
+        "overall_status": "NOT_VERIFIED",
+        "evidence_level": "NOT_VERIFIED",
+        "message": "Simulation is disabled. Only AI engineering analysis was performed."
+      },
+      "execution_timestamp": "2026-12-15T08:04:29+00:00",
+      "workflow_status": "COMPLETED"
+    }
+  ],
+  "manager_review": {
+    "status": "COMPLETED",
+    "provider": "GROQ_OR_CONFIGURED_PROVIDER",
+    "summary": "",
+    "timestamp": "2026-12-15T08:04:29+00:00"
+  }
+}
