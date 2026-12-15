@@ -499,6 +499,7 @@ Silicon Measurement: NOT PROVIDED
 # 5. REAL GROQ ENGINEER EXECUTION
 # ============================================================
 
+
 def analyze_task(task, project):
 
     try:
@@ -508,7 +509,7 @@ def analyze_task(task, project):
             project
         )
 
-        result = call_groq(
+        ai_result = call_groq(
             prompt=prompt,
             agent="Engineer",
             project=project.get(
@@ -518,49 +519,99 @@ def analyze_task(task, project):
             max_tokens=3000
         )
 
-        if not result or not result.strip():
+        if not ai_result or not ai_result.strip():
             raise RuntimeError(
                 "Groq returned empty response."
             )
 
+        evidence = [
+            "Evidence Type: AI_ANALYSIS",
+            "Provider: GROQ",
+            "Verification Status: NOT VERIFIED"
+        ]
+
+        spice_result = {
+            "status": "NOT_CONFIGURED",
+            "verified": False,
+            "message": "No SPICE Netlist configured."
+        }
+
+        domain = identify_domain(
+            task.get("domain") or project.get("domain")
+        )
+
+        # 只對 Analog 任務執行 ngspice
+        if (
+            domain == "ANALOG"
+            and task.get("simulation_enabled") is True
+            and task.get("spice_netlist")
+        ):
+
+            spice_result = run_ngspice(
+                netlist=task["spice_netlist"],
+                task_id=task.get("task_id", "unknown")
+            )
+
+            evidence.extend([
+                "EDA Tool: ngspice",
+                "EDA Execution: " + spice_result["status"],
+                "EDA Verified: NO"
+            ])
+
+            if spice_result.get("log"):
+                evidence.append(
+                    "SPICE Log: " + spice_result["log"]
+                )
+
+            if spice_result.get("result_file"):
+                evidence.append(
+                    "SPICE Result: " +
+                    spice_result["result_file"]
+                )
+
+        else:
+
+            evidence.append(
+                "EDA Execution: NOT CONFIGURED"
+            )
+
+        combined_result = (
+            ai_result.strip()
+            + "\n\n## ngspice Execution Result\n\n"
+            + str(spice_result)
+            + "\n\n注意：模擬程序執行完成不等於設計驗證通過。"
+        )
+
         return {
             "status": "ANALYZED",
             "progress_delta": 0,
-            "result": result.strip(),
-
-            "evidence": [
-                "Evidence Type: AI_ANALYSIS",
-                "Provider: GROQ",
-                "Verification Status: NOT VERIFIED",
-                "EDA Execution: NOT EXECUTED",
-                "Silicon Measurement: NOT PROVIDED"
-            ],
-
-            "provider": "GROQ"
+            "result": combined_result,
+            "evidence": evidence,
+            "provider": "GROQ",
+            "spice_result": spice_result,
+            "verification_status": "NOT VERIFIED"
         }
 
     except Exception as error:
 
-        message = (
-            f"Engineer 分析失敗："
-            f"{type(error).__name__}: {error}"
-        )
-
         return {
             "status": "BLOCKED",
             "progress_delta": 0,
-            "result": message,
+
+            "result": (
+                f"Engineer 分析失敗："
+                f"{type(error).__name__}: {error}"
+            ),
 
             "evidence": [
-                "Evidence Type: API_ERROR",
+                "Evidence Type: API_OR_ENGINE_ERROR",
                 "Verification Status: NOT VERIFIED",
-                "EDA Execution: NOT EXECUTED",
-                "Silicon Measurement: NOT PROVIDED"
+                "EDA Execution: NOT CONFIRMED"
             ],
 
-            "provider": "NONE"
+            "provider": "NONE",
+            "verification_status": "NOT VERIFIED"
         }
-
 
 # ============================================================
 # 6. MANAGER REVIEW
