@@ -1,8 +1,11 @@
+
 # ic_agent/eda/ngspice_runner.py
 
 import json
+import re
 import shutil
 import subprocess
+
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -33,25 +36,69 @@ def detect_ngspice():
 def detect_analysis_types(netlist):
     """辨識 Netlist 中宣告的分析類型。"""
 
-    text = netlist.lower()
-
     checks = {
-        "OPERATING_POINT": [".op"],
-        "DC_SWEEP": [".dc"],
-        "AC_ANALYSIS": [".ac"],
-        "TRANSIENT": [".tran"],
-        "NOISE": [".noise"]
+        "OPERATING_POINT": r"(?im)^\s*\.op\b",
+        "DC_SWEEP": r"(?im)^\s*\.dc\b",
+        "AC_ANALYSIS": r"(?im)^\s*\.ac\b",
+        "TRANSIENT": r"(?im)^\s*\.tran\b",
+        "NOISE": r"(?im)^\s*\.noise\b"
     }
 
     found = []
 
-    for analysis, directives in checks.items():
-        for directive in directives:
-            if directive in text:
-                found.append(analysis)
-                break
+    for analysis, pattern in checks.items():
+        if re.search(pattern, netlist):
+            found.append(analysis)
 
     return found
+
+
+def list_output_files(work_dir):
+    """列出模擬目錄中的輸出檔案。"""
+
+    output_files = []
+
+    for path in sorted(work_dir.rglob("*")):
+        if path.is_file() and path.name != "result.json":
+            try:
+                output_files.append(
+                    str(path.relative_to(ROOT))
+                )
+            except ValueError:
+                output_files.append(str(path))
+
+    return output_files
+
+
+def relative_path(path):
+    """將路徑轉為相對 repository 的路徑。"""
+
+    try:
+        return str(Path(path).relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
+def save_result(result, result_path):
+    """儲存模擬結果 JSON。"""
+
+    result_path.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    result["result_file"] = relative_path(result_path)
+
+    result_path.write_text(
+        json.dumps(
+            result,
+            ensure_ascii=False,
+            indent=2
+        ),
+        encoding="utf-8"
+    )
+
+    return result
 
 
 def run_ngspice(
@@ -65,7 +112,8 @@ def run_ngspice(
     注意：
     1. 只執行明確提供的 Netlist。
     2. 不將 AI 推論當成模擬結果。
-    3. 不把 return code = 0 當成電路設計 PASS。
+    3. return code = 0 不代表電路設計 PASS。
+    4. run_dir 提供給 spice_parser.py 使用。
     """
 
     if not isinstance(netlist, str) or not netlist.strip():
@@ -84,7 +132,10 @@ def run_ngspice(
             "message": installation["message"]
         }
 
-    EDA_DIR.mkdir(parents=True, exist_ok=True)
+    EDA_DIR.mkdir(
+        parents=True,
+        exist_ok=True
+    )
 
     safe_task_id = "".join(
         c if c.isalnum() or c in "-_" else "_"
@@ -96,7 +147,10 @@ def run_ngspice(
     ).strftime("%Y%m%dT%H%M%SZ")
 
     work_dir = EDA_DIR / f"{safe_task_id}_{timestamp}"
-    work_dir.mkdir(parents=True, exist_ok=True)
+    work_dir.mkdir(
+        parents=True,
+        exist_ok=True
+    )
 
     netlist_path = work_dir / "design.cir"
     log_path = work_dir / "ngspice.log"
@@ -117,8 +171,19 @@ def run_ngspice(
         str(netlist_path)
     ]
 
-    try:
+    base_result = {
+        "task_id": task_id,
+        "timestamp_utc": timestamp,
+        "tool": "ngspice",
+        "tool_path": installation["executable"],
+        "analysis_types": analysis_types,
+        "run_dir": relative_path(work_dir),
+        "netlist": relative_path(netlist_path),
+        "log": relative_path(log_path),
+        "verified": False
+    }
 
+    try:
         process = subprocess.run(
             command,
             cwd=work_dir,
@@ -137,17 +202,21 @@ def run_ngspice(
             )
 
         output_text = (
-            process.stdout or ""
-        ) + "\n" + (
-            process.stderr or ""
-        ) + "\n" + log_text
+            (process.stdout or "")
+            + "\n"
+            + (process.stderr or "")
+            + "\n"
+            + log_text
+        )
 
         error_keywords = [
             "fatal error",
             "simulation interrupted",
             "no such vector",
             "unknown device",
-            "unknown parameter"
+            "unknown parameter",
+            "singular matrix",
+            "timestep too small"
         ]
 
         detected_errors = [
@@ -162,35 +231,29 @@ def run_ngspice(
         )
 
         result = {
+            **base_result,
+
             "status": (
                 "EXECUTED"
                 if executed
                 else "EXECUTION_ERROR"
             ),
 
-            "verified": False,
-
-            "task_id": task_id,
-
-            "timestamp_utc": timestamp,
-
-            "tool": "ngspice",
-
-            "tool_path": installation["executable"],
-
             "return_code": process.returncode,
-
-            "analysis_types": analysis_types,
-
-            "netlist": str(netlist_path.relative_to(ROOT)),
-
-            "log": str(log_path.relative_to(ROOT)),
 
             "detected_errors": detected_errors,
 
-            "stdout": process.stdout[-5000:] if process.stdout else "",
+            "stdout": (
+                process.stdout[-5000:]
+                if process.stdout else ""
+            ),
 
-            "stderr": process.stderr[-5000:] if process.stderr else "",
+            "stderr": (
+                process.stderr[-5000:]
+                if process.stderr else ""
+            ),
+
+            "output_files": list_output_files(work_dir),
 
             "message": (
                 "Simulation process completed. "
@@ -200,43 +263,39 @@ def run_ngspice(
             )
         }
 
-    except subprocess.TimeoutExpired:
-
+    except subprocess.TimeoutExpired as error:
         result = {
+            **base_result,
             "status": "TIMEOUT",
-            "verified": False,
-            "task_id": task_id,
-            "tool": "ngspice",
-            "analysis_types": analysis_types,
-            "netlist": str(netlist_path.relative_to(ROOT)),
-            "log": str(log_path.relative_to(ROOT)),
+            "return_code": None,
+            "detected_errors": [],
+            "stdout": (
+                error.stdout[-5000:]
+                if isinstance(error.stdout, str)
+                else ""
+            ),
+            "stderr": (
+                error.stderr[-5000:]
+                if isinstance(error.stderr, str)
+                else ""
+            ),
+            "output_files": list_output_files(work_dir),
             "message": f"Simulation exceeded {timeout} seconds."
         }
 
     except Exception as error:
-
         result = {
+            **base_result,
             "status": "EXECUTION_ERROR",
-            "verified": False,
-            "task_id": task_id,
-            "tool": "ngspice",
-            "analysis_types": analysis_types,
+            "return_code": None,
+            "detected_errors": [],
+            "output_files": list_output_files(work_dir),
             "message": (
                 f"{type(error).__name__}: {error}"
             )
         }
 
-    result_path.write_text(
-        json.dumps(
-            result,
-            ensure_ascii=False,
-            indent=2
-        ),
-        encoding="utf-8"
+    return save_result(
+        result,
+        result_path
     )
-
-    result["result_file"] = str(
-        result_path.relative_to(ROOT)
-    )
-
-    return result
