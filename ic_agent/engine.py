@@ -281,6 +281,13 @@ def init_state() -> Dict[str, Any]:
     normalized_projects = {}
     normalized_task_pool = []
 
+    # 保留舊任務的執行狀態與歷史資訊
+    old_task_runtime = {
+        normalize_task_id(task): task
+        for task in state.get("task_pool", [])
+        if isinstance(task, dict)
+    }
+
     for definition in definitions:
         project_id = normalize_project_id(definition)
 
@@ -338,12 +345,30 @@ def init_state() -> Dict[str, Any]:
 
             task_id = normalize_task_id(task)
 
+            # 讀取舊任務 runtime 資訊
+            old_task = old_task_runtime.get(task_id, {})
+
+            # 先保留原始任務定義，再合併 runtime 狀態
             task["id"] = task_id
             task["project_id"] = project_id
             task["project_name"] = project["name"]
             task["domain"] = project["domain"]
 
-            task.setdefault("status", "PENDING")
+            # 保留任務執行狀態
+            task["status"] = old_task.get(
+                "status",
+                task.get("status", "PENDING"),
+            )
+
+            # 保留上次執行結果
+            for key in (
+                "last_execution_at",
+                "last_execution_status",
+                "last_execution_result",
+            ):
+                if key in old_task:
+                    task[key] = old_task[key]
+
             task.setdefault("priority", "MEDIUM")
             task.setdefault("hours", 2)
 
