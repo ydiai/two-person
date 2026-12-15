@@ -7,7 +7,7 @@ from ic_agent.budget import can_call_api
 
 MODEL = os.getenv(
     "GROQ_MODEL",
-    "llama-3.3-70b-versatile"
+    "openai/gpt-oss-120b"
 )
 
 INPUT_PRICE = float(
