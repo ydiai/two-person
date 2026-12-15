@@ -1,8 +1,10 @@
+
 import os
 from groq import Groq
 
 from ic_agent.usage import record_usage
 from ic_agent.budget import can_call_api
+
 
 MODEL = os.getenv(
     "GROQ_MODEL",
@@ -44,31 +46,53 @@ def call_groq(
     response = client.chat.completions.create(
         model=MODEL,
         messages=[
-            {"role": "user", "content": prompt}
+            {
+                "role": "system",
+                "content": (
+                    "你是專業 IC 設計工程助理。"
+                    "不得捏造模擬結果、量測數據或驗證結論。"
+                    "資料不足時必須明確標示 NOT VERIFIED。"
+                )
+            },
+            {
+                "role": "user",
+                "content": prompt
+            }
         ],
-        max_completion_tokens=max_tokens,
+        max_tokens=max_tokens,
         temperature=0.3
     )
 
     usage = response.usage
 
-    record_usage(
-        agent=agent,
-        project=project,
-        model=MODEL,
-        input_tokens=usage.prompt_tokens,
-        output_tokens=usage.completion_tokens,
-        input_price_per_million=INPUT_PRICE,
-        output_price_per_million=OUTPUT_PRICE
-    )
+    if usage:
+        record_usage(
+            agent=agent,
+            project=project,
+            model=MODEL,
+            input_tokens=usage.prompt_tokens,
+            output_tokens=usage.completion_tokens,
+            input_price_per_million=INPUT_PRICE,
+            output_price_per_million=OUTPUT_PRICE
+        )
 
     return response.choices[0].message.content or ""
 
 
-def manager_summary(prompt):
-    return call_groq(
-        prompt=prompt,
-        agent="Manager",
-        project="Management",
-        max_tokens=2000
-    )
+def manager_summary(prompt, fallback=""):
+    try:
+        summary = call_groq(
+            prompt=prompt,
+            agent="Manager",
+            project="Management",
+            max_tokens=2000
+        )
+
+        if not summary.strip():
+            return fallback, "LOCAL_FALLBACK"
+
+        return summary, "GROQ"
+
+    except Exception as error:
+        print(f"[Manager LLM Warning] {error}")
+        return fallback, "LOCAL_FALLBACK"
