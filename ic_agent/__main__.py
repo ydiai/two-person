@@ -1,4 +1,3 @@
-
 import sys
 
 from ic_agent.cost_report import print_cost_report
