@@ -2,15 +2,15 @@
   "schema_version": 1,
   "last_dispatch": "2026-12-15",
   "last_execution": null,
-  "projects": [
-    {
+  "projects": {
+    "ANA": {
       "id": "ANA",
       "name": "Analog Front-End / OTA",
       "domain": "Analog IC",
       "deadline": "2027-02-12",
-      "progress": 46,
       "target_progress": 70,
       "unplanned_work_pct": 32,
+      "progress": 46,
       "blockers": [
         "低電壓 corner 下 phase margin 尚未完成完整 sweep"
       ],
@@ -76,14 +76,14 @@
         }
       ]
     },
-    {
+    "DIG": {
       "id": "DIG",
       "name": "Digital SoC Subsystem",
       "domain": "Digital IC",
       "deadline": "2027-02-05",
-      "progress": 61,
       "target_progress": 78,
       "unplanned_work_pct": 22,
+      "progress": 61,
       "blockers": [
         "CDC waiver 尚缺設計 owner 與 reviewer 簽核"
       ],
@@ -117,14 +117,14 @@
         }
       ]
     },
-    {
+    "PMI": {
       "id": "PMI",
       "name": "Multi-Rail PMIC",
       "domain": "PMIC",
       "deadline": "2027-01-29",
-      "progress": 38,
       "target_progress": 65,
       "unplanned_work_pct": 41,
+      "progress": 38,
       "blockers": [
         "重載 transient overshoot 與 compensation trade-off 未收斂",
         "熱模型待更新"
@@ -159,14 +159,14 @@
         }
       ]
     },
-    {
+    "ASIC": {
       "id": "ASIC",
       "name": "Compute ASIC Tapeout",
       "domain": "ASIC",
       "deadline": "2027-01-09",
-      "progress": 72,
       "target_progress": 88,
       "unplanned_work_pct": 68,
+      "progress": 72,
       "blockers": [
         "Top-level timing closure 尚有負 slack",
         "IR drop sign-off 報告待整合",
@@ -202,14 +202,14 @@
         }
       ]
     },
-    {
+    "RF": {
       "id": "RF",
       "name": "5G RF Transceiver",
       "domain": "RFIC",
       "deadline": "2027-02-19",
-      "progress": 51,
       "target_progress": 69,
       "unplanned_work_pct": 27,
+      "progress": 51,
       "blockers": [
         "PA load-pull data 尚未完成 PVT 對照"
       ],
@@ -243,7 +243,7 @@
         }
       ]
     }
-  ],
+  },
   "tasks": [
     {
       "task_id": "20261215-ANA-A03",
@@ -421,6 +421,390 @@
       "date": "2026-12-15",
       "event": "MANAGER_DISPATCH",
       "task_count": 10
+    }
+  ],
+  "version": 3,
+  "task_pool": [
+    {
+      "id": "A01",
+      "title": "OTA compensation 與 Phase Margin corner review",
+      "objective": "檢查 Miller compensation、零點位置與負載條件對 loop stability 的影響。",
+      "acceptance": "提交 TT/SS/FF、VDD min/nom/max、Cload min/max 的 PM/UGB 表；所有 corner 達專案假設門檻。",
+      "technical_context": "示範目標：PM ≥ 60°、UGB ≥ 20 MHz；需以實際 testbench 與 PDK 模型驗證。",
+      "priority": 1,
+      "hours": 5,
+      "simulation_enabled": false,
+      "spice_netlist": "",
+      "simulation_specs": {
+        "ac": {
+          "phase_margin_deg_min": 60,
+          "ugb_hz_min": 20000000
+        }
+      },
+      "simulation_config": {
+        "analysis": [
+          "OPERATING_POINT",
+          "AC_ANALYSIS"
+        ],
+        "corners": [
+          "TT",
+          "SS",
+          "FF"
+        ],
+        "vdd_conditions": [
+          "MIN",
+          "NOM",
+          "MAX"
+        ],
+        "load_conditions": [
+          "MIN",
+          "MAX"
+        ],
+        "required_metrics": [
+          "PHASE_MARGIN",
+          "UNITY_GAIN_FREQUENCY"
+        ]
+      },
+      "project_id": "ANA",
+      "project_name": "Analog Front-End / OTA",
+      "domain": "Analog IC",
+      "status": "PENDING"
+    },
+    {
+      "id": "A02",
+      "title": "Input-referred noise budget",
+      "objective": "拆解 input pair、load、bias branch 的 noise contribution。",
+      "acceptance": "提供 integrated noise、頻帶、noise density 與各支路貢獻表。",
+      "technical_context": "需區分 thermal / flicker noise，並註明積分頻帶與輸入等效定義。",
+      "priority": 2,
+      "hours": 4,
+      "project_id": "ANA",
+      "project_name": "Analog Front-End / OTA",
+      "domain": "Analog IC",
+      "status": "PENDING"
+    },
+    {
+      "id": "A03",
+      "title": "CMFB startup 與 common-mode settling",
+      "objective": "確認 CMFB loop 啟動與輸出共模收斂。",
+      "acceptance": "提交 startup transient、settling time、common-mode target 與 overshoot。",
+      "technical_context": "檢查 CMFB loop polarity、補償與輸出負載依賴性。",
+      "priority": 2,
+      "hours": 4,
+      "project_id": "ANA",
+      "project_name": "Analog Front-End / OTA",
+      "domain": "Analog IC",
+      "status": "PENDING"
+    },
+    {
+      "id": "D01",
+      "title": "CDC synchronizer exception closure",
+      "objective": "逐條檢查跨時脈路徑、同步器結構與 waiver 合理性。",
+      "acceptance": "每條 waiver 有 source/destination clock、同步器證據、owner、reviewer 與 rationale。",
+      "technical_context": "檢查 async reset deassertion、reconvergence、pulse crossing、gray-coded pointer。",
+      "priority": 1,
+      "hours": 4,
+      "project_id": "DIG",
+      "project_name": "Digital SoC Subsystem",
+      "domain": "Digital IC",
+      "status": "PENDING"
+    },
+    {
+      "id": "D02",
+      "title": "STA setup/hold path triage",
+      "objective": "分類最差 setup/hold path 並提出可執行修正。",
+      "acceptance": "列出 startpoint/endpoint、slack、path group、cell/net delay、修正責任人。",
+      "technical_context": "示範需檢查 clock uncertainty、latency、OCV 與 constraint coverage。",
+      "priority": 1,
+      "hours": 5,
+      "project_id": "DIG",
+      "project_name": "Digital SoC Subsystem",
+      "domain": "Digital IC",
+      "status": "PENDING"
+    },
+    {
+      "id": "D03",
+      "title": "RTL lint 與 reset sequencing",
+      "objective": "清除高優先級 lint 並確認 reset release 行為。",
+      "acceptance": "lint 0 critical；reset assertion 與基本 regression 通過。",
+      "technical_context": "禁止以 blanket waiver 隱藏 latch、width mismatch 或 X-propagation。",
+      "priority": 2,
+      "hours": 4,
+      "project_id": "DIG",
+      "project_name": "Digital SoC Subsystem",
+      "domain": "Digital IC",
+      "status": "PENDING"
+    },
+    {
+      "id": "P01",
+      "title": "Buck loop compensation review",
+      "objective": "檢查 power stage、ESR zero、LC double pole 與補償網路。",
+      "acceptance": "提交 loop gain、crossover、phase margin、load/corner matrix；不得只用單一典型點。",
+      "technical_context": "示範條件：VIN 5–12 V、VOUT 1.2 V、IOUT 0–3 A；數值不是產品規格。",
+      "priority": 1,
+      "hours": 5,
+      "project_id": "PMI",
+      "project_name": "Multi-Rail PMIC",
+      "domain": "PMIC",
+      "status": "PENDING"
+    },
+    {
+      "id": "P02",
+      "title": "Load transient overshoot root-cause",
+      "objective": "比較 load step、slew rate、Cout/ESR 與 control response。",
+      "acceptance": "提供 ΔV、settling time、peak current、測試條件與改善前後比較。",
+      "technical_context": "需標明 load step amplitude、edge rate、Cout bias derating 與 ESR。",
+      "priority": 1,
+      "hours": 5,
+      "project_id": "PMI",
+      "project_name": "Multi-Rail PMIC",
+      "domain": "PMIC",
+      "status": "PENDING"
+    },
+    {
+      "id": "P03",
+      "title": "Efficiency and thermal loss breakdown",
+      "objective": "拆分 MOSFET conduction/switching、inductor、driver 與 controller loss。",
+      "acceptance": "輸入輸出功率、效率、損耗加總與熱假設一致；列出溫度 margin。",
+      "technical_context": "同步整流 buck 需檢查 dead-time、reverse conduction 與 gate drive loss。",
+      "priority": 2,
+      "hours": 4,
+      "project_id": "PMI",
+      "project_name": "Multi-Rail PMIC",
+      "domain": "PMIC",
+      "status": "PENDING"
+    },
+    {
+      "id": "C01",
+      "title": "Critical path timing ECO triage",
+      "objective": "依 cell delay/net delay 拆解 critical path，提出 ECO 優先序。",
+      "acceptance": "列出最差 20 條 path、slack、path group、修正策略及 ECO 影響。",
+      "technical_context": "需檢查 setup、hold、clock skew、transition、capacitance 與 OCV。",
+      "priority": 1,
+      "hours": 6,
+      "project_id": "ASIC",
+      "project_name": "Compute ASIC Tapeout",
+      "domain": "ASIC",
+      "status": "PENDING"
+    },
+    {
+      "id": "C02",
+      "title": "IR drop hotspot correlation",
+      "objective": "比對 dynamic/static IR hotspot 與 high-activity region。",
+      "acceptance": "提供 worst drop、location、power domain、activity source、decap/strap action。",
+      "technical_context": "需區分 vector-based 與 vectorless activity；不可把估算當 sign-off。",
+      "priority": 1,
+      "hours": 5,
+      "project_id": "ASIC",
+      "project_name": "Compute ASIC Tapeout",
+      "domain": "ASIC",
+      "status": "PENDING"
+    },
+    {
+      "id": "C03",
+      "title": "Tapeout readiness gate audit",
+      "objective": "逐項盤點 STA、DRC、LVS、ERC、antenna、EM/IR、formal、regression。",
+      "acceptance": "每個 gate 有工具版本、run ID、waiver、owner、reviewer 與狀態。",
+      "technical_context": "GDS release 必須版本鎖定、checksum、waiver closure 與正式簽核。",
+      "priority": 1,
+      "hours": 5,
+      "project_id": "ASIC",
+      "project_name": "Compute ASIC Tapeout",
+      "domain": "ASIC",
+      "status": "PENDING"
+    },
+    {
+      "id": "R01",
+      "title": "LNA input matching and noise review",
+      "objective": "檢查 matching network、gain、NF 與穩定度的取捨。",
+      "acceptance": "提供 S11、gain、NF、stability factor 與 PVT 對照。",
+      "technical_context": "需註明 source impedance、頻帶、de-embedding 與 EM model revision。",
+      "priority": 1,
+      "hours": 5,
+      "project_id": "RF",
+      "project_name": "5G RF Transceiver",
+      "domain": "RFIC",
+      "status": "PENDING"
+    },
+    {
+      "id": "R02",
+      "title": "PA linearity and load-pull correlation",
+      "objective": "檢查 P1dB、IIP3/ACLR、效率與 load-pull optimum。",
+      "acceptance": "列出輸出功率、PAE、線性度、load impedance 與 thermal condition。",
+      "technical_context": "不可混用 CW、modulated waveform 與不同平均功率定義。",
+      "priority": 1,
+      "hours": 5,
+      "project_id": "RF",
+      "project_name": "5G RF Transceiver",
+      "domain": "RFIC",
+      "status": "PENDING"
+    },
+    {
+      "id": "R03",
+      "title": "PLL phase-noise budget",
+      "objective": "拆分 reference、PFD/CP、loop filter、VCO、divider noise。",
+      "acceptance": "提交 phase-noise offset table、integrated jitter 與 reference condition。",
+      "technical_context": "需區分 in-band/out-of-band noise、spur 與 integration limits。",
+      "priority": 2,
+      "hours": 4,
+      "project_id": "RF",
+      "project_name": "5G RF Transceiver",
+      "domain": "RFIC",
+      "status": "PENDING"
+    }
+  ],
+  "daily_tasks": [
+    {
+      "id": "C02",
+      "title": "IR drop hotspot correlation",
+      "objective": "比對 dynamic/static IR hotspot 與 high-activity region。",
+      "acceptance": "提供 worst drop、location、power domain、activity source、decap/strap action。",
+      "technical_context": "需區分 vector-based 與 vectorless activity；不可把估算當 sign-off。",
+      "priority": 1,
+      "hours": 5,
+      "project_id": "ASIC",
+      "project_name": "Compute ASIC Tapeout",
+      "domain": "ASIC",
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-15T08:02:08+00:00"
+    },
+    {
+      "id": "C03",
+      "title": "Tapeout readiness gate audit",
+      "objective": "逐項盤點 STA、DRC、LVS、ERC、antenna、EM/IR、formal、regression。",
+      "acceptance": "每個 gate 有工具版本、run ID、waiver、owner、reviewer 與狀態。",
+      "technical_context": "GDS release 必須版本鎖定、checksum、waiver closure 與正式簽核。",
+      "priority": 1,
+      "hours": 5,
+      "project_id": "ASIC",
+      "project_name": "Compute ASIC Tapeout",
+      "domain": "ASIC",
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-15T08:02:08+00:00"
+    },
+    {
+      "id": "C01",
+      "title": "Critical path timing ECO triage",
+      "objective": "依 cell delay/net delay 拆解 critical path，提出 ECO 優先序。",
+      "acceptance": "列出最差 20 條 path、slack、path group、修正策略及 ECO 影響。",
+      "technical_context": "需檢查 setup、hold、clock skew、transition、capacitance 與 OCV。",
+      "priority": 1,
+      "hours": 6,
+      "project_id": "ASIC",
+      "project_name": "Compute ASIC Tapeout",
+      "domain": "ASIC",
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-15T08:02:08+00:00"
+    },
+    {
+      "id": "P03",
+      "title": "Efficiency and thermal loss breakdown",
+      "objective": "拆分 MOSFET conduction/switching、inductor、driver 與 controller loss。",
+      "acceptance": "輸入輸出功率、效率、損耗加總與熱假設一致；列出溫度 margin。",
+      "technical_context": "同步整流 buck 需檢查 dead-time、reverse conduction 與 gate drive loss。",
+      "priority": 2,
+      "hours": 4,
+      "project_id": "PMI",
+      "project_name": "Multi-Rail PMIC",
+      "domain": "PMIC",
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-15T08:02:08+00:00"
+    },
+    {
+      "id": "P01",
+      "title": "Buck loop compensation review",
+      "objective": "檢查 power stage、ESR zero、LC double pole 與補償網路。",
+      "acceptance": "提交 loop gain、crossover、phase margin、load/corner matrix；不得只用單一典型點。",
+      "technical_context": "示範條件：VIN 5–12 V、VOUT 1.2 V、IOUT 0–3 A；數值不是產品規格。",
+      "priority": 1,
+      "hours": 5,
+      "project_id": "PMI",
+      "project_name": "Multi-Rail PMIC",
+      "domain": "PMIC",
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-15T08:02:08+00:00"
+    }
+  ],
+  "execution_history": [],
+  "manager_reviews": [],
+  "updated_at": "2026-12-15T08:02:08+00:00",
+  "dispatch_history": [
+    {
+      "date": "2026-12-15",
+      "timestamp": "2026-12-15T08:02:08+00:00",
+      "task_count": 5,
+      "tasks": [
+        {
+          "id": "C02",
+          "title": "IR drop hotspot correlation",
+          "objective": "比對 dynamic/static IR hotspot 與 high-activity region。",
+          "acceptance": "提供 worst drop、location、power domain、activity source、decap/strap action。",
+          "technical_context": "需區分 vector-based 與 vectorless activity；不可把估算當 sign-off。",
+          "priority": 1,
+          "hours": 5,
+          "project_id": "ASIC",
+          "project_name": "Compute ASIC Tapeout",
+          "domain": "ASIC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-15T08:02:08+00:00"
+        },
+        {
+          "id": "C03",
+          "title": "Tapeout readiness gate audit",
+          "objective": "逐項盤點 STA、DRC、LVS、ERC、antenna、EM/IR、formal、regression。",
+          "acceptance": "每個 gate 有工具版本、run ID、waiver、owner、reviewer 與狀態。",
+          "technical_context": "GDS release 必須版本鎖定、checksum、waiver closure 與正式簽核。",
+          "priority": 1,
+          "hours": 5,
+          "project_id": "ASIC",
+          "project_name": "Compute ASIC Tapeout",
+          "domain": "ASIC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-15T08:02:08+00:00"
+        },
+        {
+          "id": "C01",
+          "title": "Critical path timing ECO triage",
+          "objective": "依 cell delay/net delay 拆解 critical path，提出 ECO 優先序。",
+          "acceptance": "列出最差 20 條 path、slack、path group、修正策略及 ECO 影響。",
+          "technical_context": "需檢查 setup、hold、clock skew、transition、capacitance 與 OCV。",
+          "priority": 1,
+          "hours": 6,
+          "project_id": "ASIC",
+          "project_name": "Compute ASIC Tapeout",
+          "domain": "ASIC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-15T08:02:08+00:00"
+        },
+        {
+          "id": "P03",
+          "title": "Efficiency and thermal loss breakdown",
+          "objective": "拆分 MOSFET conduction/switching、inductor、driver 與 controller loss。",
+          "acceptance": "輸入輸出功率、效率、損耗加總與熱假設一致；列出溫度 margin。",
+          "technical_context": "同步整流 buck 需檢查 dead-time、reverse conduction 與 gate drive loss。",
+          "priority": 2,
+          "hours": 4,
+          "project_id": "PMI",
+          "project_name": "Multi-Rail PMIC",
+          "domain": "PMIC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-15T08:02:08+00:00"
+        },
+        {
+          "id": "P01",
+          "title": "Buck loop compensation review",
+          "objective": "檢查 power stage、ESR zero、LC double pole 與補償網路。",
+          "acceptance": "提交 loop gain、crossover、phase margin、load/corner matrix；不得只用單一典型點。",
+          "technical_context": "示範條件：VIN 5–12 V、VOUT 1.2 V、IOUT 0–3 A；數值不是產品規格。",
+          "priority": 1,
+          "hours": 5,
+          "project_id": "PMI",
+          "project_name": "Multi-Rail PMIC",
+          "domain": "PMIC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-15T08:02:08+00:00"
+        }
+      ]
     }
   ]
 }
