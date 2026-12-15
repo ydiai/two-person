@@ -1,1089 +1,1720 @@
+# ic_agent/engine.py
+# ============================================================
+# IC Design Agent - Engineering Execution Engine
+#
+# Domains:
+#   Analog IC / Digital IC / PMIC / ASIC / RFIC
+#
+# Main commands:
+#   python -m ic_agent daily
+#   python -m ic_agent execute
+#   python -m ic_agent status
+#
+# Engineering evidence levels:
+#   AI_ANALYSIS       : AI-generated engineering analysis
+#   SIMULATION       : EDA simulation was executed
+#   VERIFIED         : Simulation metrics were parsed and checked
+#   NOT_VERIFIED     : Insufficient evidence for verification
+# ============================================================
+
+from __future__ import annotations
+
+import csv
+import inspect
 import json
-import random
+import logging
+import os
+import re
 import traceback
-from datetime import date
+
+from datetime import datetime
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
-from .config import DATA, REPORTS, today, now, load_json, save_json
+
+# ------------------------------------------------------------
+# CONFIGURATION
+# ------------------------------------------------------------
+
+from .config import DATA, REPORTS
+
 from .llm import call_groq, manager_summary
-from .eda.ngspice_runner import run_ngspice
 
-
-STATE_PATH = DATA / "state.json"
-PROJECT_PATH = DATA / "projects.json"
-
-TASKS_PER_DAY = 5
-EDA_TIMEOUT = 120
+try:
+    from .eda.ngspice_runner import run_ngspice
+except ImportError:
+    run_ngspice = None
 
 try:
     from .eda.spice_parser import parse_ngspice_result
 except ImportError:
     parse_ngspice_result = None
 
+try:
+    from .eda.ota_pvt_sweep import run_ota_pvt_sweep
+except ImportError:
+    run_ota_pvt_sweep = None
 
-# ============================================================
-# 1. DIRECTORY AND STATE MANAGEMENT
-# ============================================================
 
-def ensure_directories():
+logger = logging.getLogger(__name__)
+
+DATA = Path(DATA)
+REPORTS = Path(REPORTS)
+
+STATE_PATH = DATA / "state.json"
+PROJECT_PATH = DATA / "projects.json"
+
+TASKS_PER_DAY = int(os.getenv("TASKS_PER_DAY", "5"))
+
+PRIORITY_ORDER = {
+    "CRITICAL": 0,
+    "URGENT": 0,
+    "HIGH": 1,
+    "MEDIUM": 2,
+    "NORMAL": 3,
+    "LOW": 4,
+}
+
+DOMAINS = [
+    "Analog IC",
+    "Digital IC",
+    "PMIC",
+    "ASIC",
+    "RFIC",
+]
+
+
+# ------------------------------------------------------------
+# BASIC UTILITIES
+# ------------------------------------------------------------
+
+def current_date() -> str:
+    return datetime.now().astimezone().strftime("%Y-%m-%d")
+
+
+def current_time() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def ensure_directories() -> None:
     DATA.mkdir(parents=True, exist_ok=True)
     REPORTS.mkdir(parents=True, exist_ok=True)
 
 
-def init_state():
-    """
-    Load runtime state and synchronize project definitions.
-
-    projects.json:
-        Official project and task definitions.
-
-    state.json:
-        Runtime progress, task execution, history and blockers.
-
-    Preserve runtime progress and blockers.
-    Refresh task_pool from projects.json.
-    """
-
-    ensure_directories()
-
-    project_definitions = load_json(PROJECT_PATH)
-
-    if not isinstance(project_definitions, list):
-        raise ValueError("projects.json must contain a JSON array.")
-
-    if not STATE_PATH.exists():
-        state = {
-            "schema_version": 1,
-            "last_dispatch": None,
-            "last_execution": None,
-            "projects": project_definitions,
-            "tasks": [],
-            "history": []
-        }
-        save_json(STATE_PATH, state)
-        return state
-
-    state = load_json(STATE_PATH)
-
-    state.setdefault("schema_version", 1)
-    state.setdefault("last_dispatch", None)
-    state.setdefault("last_execution", None)
-    state.setdefault("projects", [])
-    state.setdefault("tasks", [])
-    state.setdefault("history", [])
-
-    definitions_by_id = {
-        p["id"]: p
-        for p in project_definitions
-        if p.get("id")
-    }
-
-    existing_ids = set()
-
-    for project in state["projects"]:
-        project_id = project.get("id")
-
-        if not project_id:
-            continue
-
-        existing_ids.add(project_id)
-
-        definition = definitions_by_id.get(project_id)
-
-        if not definition:
-            continue
-
-        # Refresh task definitions.
-        project["task_pool"] = definition.get(
-            "task_pool",
-            project.get("task_pool", [])
-        )
-
-        # Update static project information.
-        # Do not overwrite runtime progress or blockers.
-        for key in (
-            "name",
-            "domain",
-            "deadline",
-            "target_progress",
-            "unplanned_work_pct"
-        ):
-            if key in definition:
-                project[key] = definition[key]
-
-    # Add new projects.
-    for definition in project_definitions:
-        project_id = definition.get("id")
-
-        if project_id and project_id not in existing_ids:
-            state["projects"].append(definition.copy())
-
-    save_json(STATE_PATH, state)
-
-    return state
-
-
-def save_state(state):
-    ensure_directories()
-    save_json(STATE_PATH, state)
-
-
-# ============================================================
-# 2. PROJECT RISK MANAGEMENT
-# ============================================================
-
-def risk_score(project):
-    """
-    Project risk score.
-    This is a project management indicator,
-    not an EDA verification result.
-    """
-
-    deadline = date.fromisoformat(project["deadline"])
-    days_left = max((deadline - now().date()).days, 0)
-
-    progress = float(project.get("progress", 0))
-    target = float(project.get("target_progress", 0))
-    unplanned = float(project.get("unplanned_work_pct", 0))
-
-    progress_gap = max(target - progress, 0)
-
-    if days_left <= 7:
-        deadline_risk = 35
-    elif days_left <= 14:
-        deadline_risk = 25
-    elif days_left <= 30:
-        deadline_risk = 15
-    else:
-        deadline_risk = 5
-
-    progress_risk = min(progress_gap * 0.8, 30)
-    unplanned_risk = min(unplanned * 0.35, 20)
-    blocker_risk = min(len(project.get("blockers", [])) * 5, 15)
-
-    score = (
-        deadline_risk
-        + progress_risk
-        + unplanned_risk
-        + blocker_risk
-    )
-
-    return round(min(score, 100), 1)
-
-
-def lamp(score):
-    if score >= 70:
-        return "RED"
-    elif score >= 40:
-        return "YELLOW"
-    return "GREEN"
-
-
-# ============================================================
-# 3. TASK SELECTION
-# ============================================================
-
-def choose_tasks(state, date_key):
-    """
-    Select daily engineering tasks.
-
-    Higher priority number = lower priority.
-    One project can contribute multiple tasks,
-    depending on available task_pool.
-    """
-
-    candidates = []
-
-    for project in state.get("projects", []):
-
-        project_id = project.get("id")
-        domain = project.get("domain", "Unknown")
-
-        for item in project.get("task_pool", []):
-
-            task = {
-                "task_id": item.get("id"),
-                "project_id": project_id,
-                "project_name": project.get("name"),
-                "domain": domain,
-
-                "title": item.get("title", ""),
-                "objective": item.get("objective", ""),
-                "acceptance": item.get("acceptance", ""),
-                "technical_context": item.get(
-                    "technical_context", ""
-                ),
-
-                "priority": item.get("priority", 3),
-                "hours": item.get("hours", 4),
-
-                "simulation_enabled": item.get(
-                    "simulation_enabled", False
-                ),
-
-                "spice_netlist": item.get(
-                    "spice_netlist", ""
-                ),
-
-                "simulation_specs": item.get(
-                    "simulation_specs", {}
-                ),
-
-                "simulation_config": item.get(
-                    "simulation_config", {}
-                ),
-
-                "status": "PENDING",
-                "created_at": date_key,
-                "ai_analysis": "",
-                "simulation_result": None,
-                "verification_result": None,
-                "verification_status": "NOT VERIFIED",
-                "evidence": []
-            }
-
-            candidates.append(task)
-
-    # Sort by priority and use a daily deterministic shuffle
-    # for tasks with equal priority.
-    rng = random.Random(date_key)
-
-    candidates.sort(
-        key=lambda x: (
-            x.get("priority", 3),
-            rng.random()
-        )
-    )
-
-    return candidates[:TASKS_PER_DAY]
-
-
-# ============================================================
-# 4. MANAGER DISPATCH
-# ============================================================
-
-def dispatch():
-    state = init_state()
-
-    date_key = now().date().isoformat()
-
-    if state.get("last_dispatch") == date_key:
-        return {
-            "status": "ALREADY_DISPATCHED",
-            "date": date_key,
-            "message": "Today's tasks have already been dispatched."
-        }
-
-    selected_tasks = choose_tasks(state, date_key)
-
-    state["tasks"] = selected_tasks
-    state["last_dispatch"] = date_key
-
-    save_state(state)
-
-    report = render_dispatch(state, selected_tasks, date_key)
-
-    report_path = REPORTS / f"dispatch_{date_key}.md"
-    report_path.write_text(report, encoding="utf-8")
-
-    return {
-        "status": "DISPATCHED",
-        "date": date_key,
-        "task_count": len(selected_tasks),
-        "report": str(report_path),
-        "tasks": [
-            {
-                "task_id": t["task_id"],
-                "project": t["project_id"],
-                "title": t["title"]
-            }
-            for t in selected_tasks
-        ]
-    }
-
-
-# ============================================================
-# 5. ENGINEER AI ANALYSIS
-# ============================================================
-
-DOMAIN_ENGINEERING_RULES = {
-
-    "Analog IC": """
-    Focus on:
-    - OTA architecture
-    - Biasing and operating point
-    - Compensation
-    - Phase margin
-    - Unity gain bandwidth
-    - Noise
-    - PSRR and CMRR
-    - PVT corners
-    - Device operating regions
-
-    Never claim silicon validation without measurement evidence.
-    """,
-
-    "Digital IC": """
-    Focus on:
-    - RTL quality
-    - CDC
-    - RDC
-    - STA
-    - Setup and hold
-    - Reset sequencing
-    - Lint
-    - Formal verification
-    - Synthesis constraints
-
-    Never claim timing signoff without actual STA reports.
-    """,
-
-    "PMIC": """
-    Focus on:
-    - Buck and boost topology
-    - Loop compensation
-    - Transient response
-    - Efficiency
-    - MOSFET losses
-    - Inductor losses
-    - Thermal analysis
-    - Protection mechanisms
-
-    Never claim hardware validation without test evidence.
-    """,
-
-    "ASIC": """
-    Focus on:
-    - Timing closure
-    - Critical path
-    - ECO
-    - IR drop
-    - EM
-    - DRC and LVS
-    - Formal equivalence
-    - Tapeout readiness
-
-    Never claim signoff without actual EDA reports.
-    """,
-
-    "RFIC": """
-    Focus on:
-    - S parameters
-    - Impedance matching
-    - Noise figure
-    - Stability
-    - PA linearity
-    - Load pull
-    - Phase noise
-    - PVT and EM effects
-
-    Never claim measured RF performance without measurement evidence.
-    """
-}
-
-
-def build_engineer_prompt(task):
-    domain = task.get("domain", "Unknown")
-
-    domain_rules = DOMAIN_ENGINEERING_RULES.get(
-        domain,
-        "Provide technically rigorous engineering analysis."
-    )
-
-    return f"""
-You are a senior semiconductor IC design engineer.
-
-TASK INFORMATION
-----------------
-
-Project: {task.get("project_name")}
-Project ID: {task.get("project_id")}
-Domain: {domain}
-
-Task ID: {task.get("task_id")}
-Title: {task.get("title")}
-
-Objective:
-{task.get("objective")}
-
-Acceptance criteria:
-{task.get("acceptance")}
-
-Technical context:
-{task.get("technical_context")}
-
-DOMAIN ENGINEERING REQUIREMENTS
--------------------------------
-
-{domain_rules}
-
-RESPONSE FORMAT
----------------
-
-1. Executive Summary
-2. Engineering Background
-3. Technical Analysis
-4. Key Equations
-5. Potential Design Risks
-6. Recommended Engineering Actions
-7. Required EDA Verification
-8. Required Evidence
-9. Unresolved Questions
-
-IMPORTANT RULES
----------------
-
-- Separate assumptions from verified facts.
-- Never invent simulation results.
-- Never invent PDK parameters.
-- Never invent silicon measurement results.
-- If data is missing, state NOT PROVIDED.
-- If a simulation has not been run, state NOT EXECUTED.
-- Do not claim PASS without actual verification evidence.
-"""
-
-
-def normalize_ai_response(result):
-    """
-    Normalize different llm.py response formats.
-    """
-
-    if isinstance(result, tuple):
-        return str(result[0])
-
-    if isinstance(result, dict):
-        return str(
-            result.get("content")
-            or result.get("text")
-            or result
-        )
-
-    return str(result)
-
-
-def analyze_task(task):
-
-    prompt = build_engineer_prompt(task)
-
-    result = {
-        "ai_analysis": "",
-        "ai_status": "NOT EXECUTED",
-        "simulation_result": None,
-        "verification_result": None,
-        "verification_status": "NOT VERIFIED",
-        "evidence": []
-    }
-
-    # --------------------------------------------------------
-    # A. Groq engineering analysis
-    # --------------------------------------------------------
+def read_json(path: Path, default: Any = None) -> Any:
+    path = Path(path)
+
+    if not path.exists():
+        return default
 
     try:
-        ai_response = call_groq(prompt)
+        with path.open("r", encoding="utf-8") as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError):
+        logger.exception("Failed to read JSON: %s", path)
+        return default
 
-        result["ai_analysis"] = normalize_ai_response(
-            ai_response
-        )
 
-        result["ai_status"] = "COMPLETED"
+def write_json(path: Path, data: Any) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
 
-        result["evidence"].append("GROQ_AI_ANALYSIS")
+    temp_path = path.with_suffix(path.suffix + ".tmp")
 
-    except Exception as exc:
+    with temp_path.open("w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
 
-        result["ai_analysis"] = (
-            "AI analysis failed: " + str(exc)
-        )
+    temp_path.replace(path)
 
-        result["ai_status"] = "FAILED"
 
-    # --------------------------------------------------------
-    # B. ngspice execution
-    # --------------------------------------------------------
+def safe_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 
-    domain = task.get("domain", "")
-    simulation_enabled = task.get(
-        "simulation_enabled", False
+
+def safe_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def normalize_text(value: Any) -> str:
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def normalize_project_id(project: Dict[str, Any]) -> str:
+    return (
+        normalize_text(project.get("id"))
+        or normalize_text(project.get("project_id"))
+        or normalize_text(project.get("code"))
+        or "UNKNOWN"
     )
 
-    netlist = task.get("spice_netlist", "")
 
-    if domain == "Analog IC" and simulation_enabled:
+def normalize_domain(project: Dict[str, Any]) -> str:
+    return normalize_text(
+        project.get("domain")
+        or project.get("category")
+        or "General IC"
+    )
 
-        if not netlist.strip():
 
-            result["simulation_result"] = {
-                "status": "NOT_CONFIGURED",
-                "message": "SPICE netlist is empty."
-            }
+def normalize_task_id(task: Dict[str, Any]) -> str:
+    return (
+        normalize_text(task.get("id"))
+        or normalize_text(task.get("task_id"))
+        or "TASK-UNKNOWN"
+    )
 
-        else:
 
-            try:
-                spice_result = run_ngspice(
-                    netlist=netlist,
-                    task_id=task.get("task_id", "UNKNOWN"),
-                    timeout=EDA_TIMEOUT
-                )
+def normalize_tasks(project: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """
+    projects.json supports both:
+      "tasks": [...]
+    and legacy:
+      "task_pool": [...]
+    """
 
-                result["simulation_result"] = spice_result
+    tasks = project.get("tasks")
 
-                spice_status = str(
-                    spice_result.get("status", "UNKNOWN")
-                ).upper()
+    if not isinstance(tasks, list):
+        tasks = project.get("task_pool")
 
-                if spice_status == "EXECUTED":
-                    result["evidence"].append(
-                        "NGSPICE_EXECUTION"
-                    )
+    if not isinstance(tasks, list):
+        return []
 
-                    # ------------------------------------------------
-                    # C. Parse actual simulation output
-                    # ------------------------------------------------
+    result = []
 
-                    if parse_ngspice_result is not None:
+    for task in tasks:
+        if not isinstance(task, dict):
+            continue
 
-                        try:
-                            parser_result = parse_ngspice_result(
-                                simulation_result=spice_result,
-                                specifications=task.get(
-                                    "simulation_specs", {}
-                                )
-                            )
-
-                            result["verification_result"] = (
-                                parser_result
-                            )
-
-                            parser_status = str(
-                                parser_result.get(
-                                    "status",
-                                    parser_result.get(
-                                        "overall_status",
-                                        "NOT VERIFIED"
-                                    )
-                                )
-                            ).upper()
-
-                            if parser_status == "PASS":
-                                result["verification_status"] = "PASS"
-
-                            elif parser_status == "FAIL":
-                                result["verification_status"] = "FAIL"
-
-                            else:
-                                result["verification_status"] = (
-                                    "NOT VERIFIED"
-                                )
-
-                            if result["verification_status"] in (
-                                "PASS",
-                                "FAIL"
-                            ):
-                                result["evidence"].append(
-                                    "PARSER_VERIFICATION"
-                                )
-
-                        except Exception as exc:
-
-                            result["verification_result"] = {
-                                "status": "NOT VERIFIED",
-                                "error": str(exc)
-                            }
-
-                    else:
-
-                        result["verification_result"] = {
-                            "status": "NOT VERIFIED",
-                            "message": "SPICE parser unavailable."
-                        }
-
-                else:
-
-                    result["verification_result"] = {
-                        "status": "NOT VERIFIED",
-                        "message": (
-                            "ngspice did not complete successfully."
-                        )
-                    }
-
-            except Exception as exc:
-
-                result["simulation_result"] = {
-                    "status": "EXECUTION_ERROR",
-                    "error": str(exc),
-                    "traceback": traceback.format_exc()
-                }
-
-    elif domain == "Analog IC":
-
-        result["simulation_result"] = {
-            "status": "NOT_CONFIGURED",
-            "message": (
-                "Simulation is disabled or no simulation "
-                "configuration was provided."
-            )
-        }
-
-    else:
-
-        result["simulation_result"] = {
-            "status": "NOT_APPLICABLE",
-            "message": (
-                "No ngspice simulation configured for this domain."
-            )
-        }
+        result.append(dict(task))
 
     return result
 
 
-# ============================================================
-# 6. ENGINEER EXECUTION
-# ============================================================
+# ------------------------------------------------------------
+# STATE MANAGEMENT
+# ------------------------------------------------------------
 
-def execute():
-
-    state = init_state()
-
-    date_key = now().date().isoformat()
-
-    if not state.get("tasks"):
-        dispatch()
-        state = init_state()
-
-    tasks = state.get("tasks", [])
-
-    if not tasks:
-        return {
-            "status": "NO_TASKS",
-            "message": "No engineering tasks available."
-        }
-
-    execution_results = []
-
-    for task in tasks:
-
-        if task.get("status") == "COMPLETED":
-            continue
-
-        task["status"] = "RUNNING"
-        task["execution_started_at"] = now().isoformat()
-
-        save_state(state)
-
-        analysis = analyze_task(task)
-
-        task["ai_analysis"] = analysis["ai_analysis"]
-        task["ai_status"] = analysis["ai_status"]
-
-        task["simulation_result"] = (
-            analysis["simulation_result"]
-        )
-
-        task["verification_result"] = (
-            analysis["verification_result"]
-        )
-
-        task["verification_status"] = (
-            analysis["verification_status"]
-        )
-
-        task["evidence"] = analysis["evidence"]
-
-        task["status"] = "COMPLETED"
-        task["execution_finished_at"] = now().isoformat()
-
-        execution_results.append({
-            "task_id": task.get("task_id"),
-            "ai_status": task.get("ai_status"),
-            "verification_status": task.get(
-                "verification_status"
-            )
-        })
-
-        save_state(state)
-
-    state["last_execution"] = date_key
-
-    state["history"].append({
-        "date": date_key,
-        "task_count": len(execution_results),
-        "results": execution_results
-    })
-
-    save_state(state)
-
-    review = build_manager_review(state)
-
-    review_path = REPORTS / f"manager_review_{date_key}.md"
-
-    review_path.write_text(
-        review,
-        encoding="utf-8"
-    )
-
-    engineer_report = render_engineer_report(state)
-
-    engineer_path = REPORTS / f"engineer_report_{date_key}.md"
-
-    engineer_path.write_text(
-        engineer_report,
-        encoding="utf-8"
-    )
-
-    dashboard_path = REPORTS / "dashboard.md"
-
-    dashboard_path.write_text(
-        render_dashboard(state),
-        encoding="utf-8"
-    )
-
+def empty_state() -> Dict[str, Any]:
     return {
-        "status": "EXECUTION_COMPLETED",
-        "date": date_key,
-        "task_count": len(execution_results),
-        "manager_review": str(review_path),
-        "engineer_report": str(engineer_path),
-        "dashboard": str(dashboard_path),
-        "results": execution_results
+        "version": 3,
+        "updated_at": current_time(),
+        "last_dispatch": None,
+        "projects": {},
+        "task_pool": [],
+        "daily_tasks": [],
+        "execution_history": [],
+        "manager_reviews": [],
     }
 
 
-# ============================================================
-# 7. MANAGER REVIEW
-# ============================================================
+def load_state() -> Dict[str, Any]:
+    ensure_directories()
 
-def build_manager_review(state):
+    state = read_json(STATE_PATH, default=None)
 
-    project_summary = []
+    if not isinstance(state, dict):
+        state = empty_state()
 
-    for project in state.get("projects", []):
+    state.setdefault("version", 3)
+    state.setdefault("last_dispatch", None)
+    state.setdefault("projects", {})
+    state.setdefault("task_pool", [])
+    state.setdefault("daily_tasks", [])
+    state.setdefault("execution_history", [])
+    state.setdefault("manager_reviews", [])
 
-        score = risk_score(project)
+    if not isinstance(state["projects"], dict):
+        state["projects"] = {}
 
-        project_summary.append({
-            "project": project.get("name"),
-            "domain": project.get("domain"),
-            "progress": project.get("progress"),
-            "target_progress": project.get("target_progress"),
-            "risk_score": score,
-            "risk_level": lamp(score),
-            "blockers": project.get("blockers", [])
-        })
+    if not isinstance(state["task_pool"], list):
+        state["task_pool"] = []
 
-    task_summary = []
+    if not isinstance(state["daily_tasks"], list):
+        state["daily_tasks"] = []
 
-    for task in state.get("tasks", []):
+    return state
 
-        task_summary.append({
-            "task_id": task.get("task_id"),
-            "project": task.get("project_id"),
-            "title": task.get("title"),
-            "status": task.get("status"),
-            "ai_status": task.get("ai_status"),
-            "simulation_status": (
-                task.get("simulation_result") or {}
-            ).get("status", "NOT EXECUTED"),
-            "verification_status": task.get(
-                "verification_status",
-                "NOT VERIFIED"
+
+def save_state(state: Dict[str, Any]) -> None:
+    state["updated_at"] = current_time()
+    write_json(STATE_PATH, state)
+
+
+def load_project_definitions() -> List[Dict[str, Any]]:
+    raw = read_json(PROJECT_PATH, default=[])
+
+    if isinstance(raw, list):
+        return [p for p in raw if isinstance(p, dict)]
+
+    if isinstance(raw, dict):
+        projects = raw.get("projects", [])
+        if isinstance(projects, list):
+            return [p for p in projects if isinstance(p, dict)]
+
+    return []
+
+
+def init_state() -> Dict[str, Any]:
+    """
+    Synchronize projects.json into state.json.
+
+    Important:
+      - Supports projects.json "tasks" and "task_pool".
+      - Does not overwrite runtime progress.
+      - Does not overwrite runtime blockers.
+      - Refreshes project/task definitions.
+    """
+
+    state = load_state()
+    definitions = load_project_definitions()
+
+    existing_projects = state.get("projects", {})
+    normalized_projects = {}
+    normalized_task_pool = []
+
+    for definition in definitions:
+        project_id = normalize_project_id(definition)
+
+        if project_id == "UNKNOWN":
+            continue
+
+        old_runtime = existing_projects.get(project_id, {})
+
+        if not isinstance(old_runtime, dict):
+            old_runtime = {}
+
+        project = dict(old_runtime)
+
+        # Refresh static metadata from projects.json.
+        for key in (
+            "id",
+            "name",
+            "domain",
+            "deadline",
+            "description",
+            "owner",
+            "target_progress",
+            "unplanned_work_pct",
+        ):
+            if key in definition:
+                project[key] = definition[key]
+
+        project["id"] = project_id
+        project["name"] = definition.get(
+            "name",
+            project.get("name", project_id),
+        )
+        project["domain"] = normalize_domain(definition)
+
+        # Preserve runtime progress.
+        if "progress" not in project:
+            project["progress"] = safe_int(
+                definition.get("progress", 0)
             )
-        })
 
-    fallback = f"""
-MANAGER REVIEW
+        # Preserve runtime blockers.
+        if "blockers" not in project:
+            project["blockers"] = definition.get("blockers", [])
 
-Project summary:
-{json.dumps(project_summary, ensure_ascii=False, indent=2)}
+        if not isinstance(project["blockers"], list):
+            project["blockers"] = []
 
-Task summary:
-{json.dumps(task_summary, ensure_ascii=False, indent=2)}
+        project_tasks = normalize_tasks(definition)
 
-Review:
-1. Identify high-risk projects.
-2. Identify blocked tasks.
-3. Identify failed or missing EDA evidence.
-4. Recommend next engineering actions.
-5. Do not mark unverified results as PASS.
-"""
+        project["task_pool"] = project_tasks
+        normalized_projects[project_id] = project
+
+        for task_definition in project_tasks:
+            task = dict(task_definition)
+
+            task_id = normalize_task_id(task)
+
+            task["id"] = task_id
+            task["project_id"] = project_id
+            task["project_name"] = project["name"]
+            task["domain"] = project["domain"]
+
+            task.setdefault("status", "PENDING")
+            task.setdefault("priority", "MEDIUM")
+            task.setdefault("hours", 2)
+
+            normalized_task_pool.append(task)
+
+    # Preserve projects already present in runtime state but not
+    # currently listed in projects.json.
+    for project_id, old_project in existing_projects.items():
+        if project_id not in normalized_projects:
+            normalized_projects[project_id] = old_project
+
+    state["projects"] = normalized_projects
+    state["task_pool"] = normalized_task_pool
+
+    save_state(state)
+
+    return state
+
+
+# ------------------------------------------------------------
+# TASK PRIORITY AND RISK
+# ------------------------------------------------------------
+
+def priority_value(priority: Any) -> int:
+    key = normalize_text(priority).upper()
+    return PRIORITY_ORDER.get(key, 3)
+
+
+def risk_score(project: Dict[str, Any]) -> int:
+    """
+    Project risk score: 0-100.
+
+    This is a scheduling heuristic, not a signoff result.
+    """
+
+    score = 0
+
+    progress = safe_float(project.get("progress", 0))
+    target = safe_float(project.get("target_progress", 0))
+    unplanned = safe_float(project.get("unplanned_work_pct", 0))
+
+    if target > progress:
+        gap = target - progress
+        score += min(30, int(gap * 1.2))
+
+    score += min(30, int(unplanned * 0.4))
+
+    blockers = project.get("blockers", [])
+
+    if isinstance(blockers, list):
+        score += min(30, len(blockers) * 10)
+
+    deadline = normalize_text(project.get("deadline"))
+
+    if deadline:
+        try:
+            days_left = (
+                datetime.strptime(deadline, "%Y-%m-%d").date()
+                - datetime.now().date()
+            ).days
+
+            if days_left < 0:
+                score += 20
+            elif days_left <= 7:
+                score += 15
+            elif days_left <= 14:
+                score += 10
+            elif days_left <= 30:
+                score += 5
+
+        except ValueError:
+            pass
+
+    return min(100, score)
+
+
+def task_is_pvt_sweep(task: Dict[str, Any]) -> bool:
+    mode = normalize_text(
+        task.get("simulation_mode")
+    ).upper()
+
+    enabled = task.get("simulation_enabled", False)
+
+    return (
+        enabled is True
+        and mode == "PVT_SWEEP"
+    )
+
+
+def task_is_pending(task: Dict[str, Any]) -> bool:
+    status = normalize_text(
+        task.get("status", "PENDING")
+    ).upper()
+
+    return status not in {
+        "COMPLETED",
+        "CANCELLED",
+        "CLOSED",
+        "DONE",
+    }
+
+
+def choose_tasks(
+    state: Dict[str, Any],
+    limit: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Select daily tasks.
+
+    PVT_SWEEP tasks are reserved first when enabled.
+    Remaining slots are filled by project risk and task priority.
+    """
+
+    if limit is None:
+        limit = TASKS_PER_DAY
+
+    task_pool = state.get("task_pool", [])
+    projects = state.get("projects", {})
+
+    candidates = []
+
+    for original in task_pool:
+        if not isinstance(original, dict):
+            continue
+
+        if not task_is_pending(original):
+            continue
+
+        task = dict(original)
+
+        project_id = normalize_text(task.get("project_id"))
+        project = projects.get(project_id, {})
+
+        task["_project_risk"] = risk_score(project)
+        task["_priority_rank"] = priority_value(
+            task.get("priority")
+        )
+
+        candidates.append(task)
+
+    # Enabled PVT sweep tasks are explicitly prioritized.
+    pvt_tasks = [
+        task for task in candidates
+        if task_is_pvt_sweep(task)
+    ]
+
+    normal_tasks = [
+        task for task in candidates
+        if not task_is_pvt_sweep(task)
+    ]
+
+    sort_key = lambda t: (
+        -t.get("_project_risk", 0),
+        t.get("_priority_rank", 3),
+        safe_int(t.get("hours", 2), 2),
+        normalize_task_id(t),
+    )
+
+    pvt_tasks.sort(key=sort_key)
+    normal_tasks.sort(key=sort_key)
+
+    selected = []
+
+    for task in pvt_tasks:
+        if len(selected) >= limit:
+            break
+        selected.append(task)
+
+    for task in normal_tasks:
+        if len(selected) >= limit:
+            break
+        selected.append(task)
+
+    # Remove internal scheduling fields and copy simulation settings.
+    result = []
+
+    for task in selected:
+        clean = {
+            key: value
+            for key, value in task.items()
+            if not key.startswith("_")
+        }
+
+        for key in (
+            "simulation_enabled",
+            "simulation_mode",
+            "simulation_config",
+            "simulation_specs",
+            "spice_netlist",
+        ):
+            if key in task:
+                clean[key] = task[key]
+
+        result.append(clean)
+
+    return result
+
+
+# ------------------------------------------------------------
+# AI ENGINEERING ANALYSIS
+# ------------------------------------------------------------
+
+def build_engineer_prompt(
+    task: Dict[str, Any],
+    project: Dict[str, Any],
+) -> str:
+    return f"""
+You are a senior IC design engineer.
+
+Analyze the engineering task below.
+
+PROJECT
+-------
+Project ID: {project.get("id", "")}
+Project: {project.get("name", "")}
+Domain: {project.get("domain", "")}
+Deadline: {project.get("deadline", "")}
+
+TASK
+----
+Task ID: {task.get("id", "")}
+Title: {task.get("title", "")}
+Objective: {task.get("objective", "")}
+Acceptance criteria: {task.get("acceptance", "")}
+Technical context: {task.get("technical_context", "")}
+
+ENGINEERING REQUIREMENTS
+------------------------
+1. Explain the engineering problem.
+2. Identify the relevant design equations and assumptions.
+3. Identify likely failure mechanisms.
+4. Recommend a practical engineering workflow.
+5. List required simulation or measurement evidence.
+6. Identify missing design inputs.
+7. Do not fabricate simulation results.
+8. Clearly distinguish assumptions from verified facts.
+9. If no PDK, netlist, testbench, or measured data is supplied,
+   explicitly state that silicon-level verification is unavailable.
+
+Return a structured engineering report with:
+- Executive Summary
+- Engineering Analysis
+- Design Risks
+- Recommended Actions
+- Required Verification Evidence
+- Missing Inputs
+- Conclusion
+""".strip()
+
+
+def run_ai_analysis(
+    task: Dict[str, Any],
+    project: Dict[str, Any],
+) -> Dict[str, Any]:
+    prompt = build_engineer_prompt(task, project)
 
     try:
-        response = manager_summary(
-            fallback,
-            fallback
-        )
+        response = call_groq(prompt)
 
-        if isinstance(response, tuple):
-            summary = response[0]
+        if isinstance(response, dict):
+            content = (
+                response.get("content")
+                or response.get("text")
+                or str(response)
+            )
         else:
-            summary = response
+            content = str(response)
 
-        return str(summary)
+        return {
+            "status": "COMPLETED",
+            "provider": "GROQ",
+            "content": content,
+            "evidence_level": "AI_ANALYSIS",
+            "timestamp": current_time(),
+            "error": None,
+        }
 
     except Exception as exc:
-
-        return (
-            fallback
-            + "\n\nManager API review failed: "
-            + str(exc)
+        logger.exception(
+            "Groq analysis failed for task %s",
+            task.get("id"),
         )
 
+        return {
+            "status": "FAILED",
+            "provider": "NONE",
+            "content": (
+                "AI analysis unavailable. "
+                "No AI-generated engineering conclusion is claimed."
+            ),
+            "evidence_level": "NOT_VERIFIED",
+            "timestamp": current_time(),
+            "error": str(exc),
+        }
 
-# ============================================================
-# 8. REPORT GENERATION
-# ============================================================
 
-def render_dispatch(state, tasks, date_key):
+# ------------------------------------------------------------
+# NGSPICE SIMULATION
+# ------------------------------------------------------------
 
-    lines = [
-        "# Daily Manager Dispatch",
-        "",
-        f"Date: {date_key}",
-        "",
-        "## Project Risk",
-        ""
-    ]
+def invoke_ngspice(task: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Invoke the project's ngspice_runner.
 
-    for project in state.get("projects", []):
+    Expected preferred interface:
+        run_ngspice(task)
 
-        score = risk_score(project)
+    The adapter also supports common keyword-based interfaces.
+    """
+
+    if run_ngspice is None:
+        return {
+            "status": "NOT_AVAILABLE",
+            "error": "ngspice_runner.run_ngspice is unavailable.",
+        }
+
+    try:
+        signature = inspect.signature(run_ngspice)
+        parameters = signature.parameters
+
+        # Preferred interface: a task dictionary.
+        if len(parameters) == 1:
+            parameter = next(iter(parameters.values()))
+
+            if parameter.kind in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            ):
+                return run_ngspice(task)
+
+        available = {
+            "task": task,
+            "netlist": task.get("spice_netlist"),
+            "spice_netlist": task.get("spice_netlist"),
+            "netlist_path": task.get("spice_netlist"),
+            "output_dir": str(
+                REPORTS / "simulations" / normalize_task_id(task)
+            ),
+            "task_id": normalize_task_id(task),
+        }
+
+        kwargs = {}
+
+        for name, parameter in parameters.items():
+            if name in available:
+                kwargs[name] = available[name]
+            elif parameter.default is inspect.Parameter.empty:
+                raise TypeError(
+                    "Unsupported required ngspice_runner parameter: "
+                    f"{name}"
+                )
+
+        return run_ngspice(**kwargs)
+
+    except Exception as exc:
+        logger.exception(
+            "ngspice execution failed for task %s",
+            task.get("id"),
+        )
+
+        return {
+            "status": "FAILED",
+            "error": str(exc),
+            "traceback": traceback.format_exc(),
+        }
+
+
+def run_single_simulation(
+    task: Dict[str, Any],
+) -> Dict[str, Any]:
+    netlist = normalize_text(task.get("spice_netlist"))
+
+    if not netlist:
+        return {
+            "status": "NOT_CONFIGURED",
+            "overall_status": "NOT_VERIFIED",
+            "evidence_level": "NOT_VERIFIED",
+            "message": (
+                "No SPICE netlist configured. "
+                "Simulation was not executed."
+            ),
+        }
+
+    simulation_result = invoke_ngspice(task)
+
+    if not isinstance(simulation_result, dict):
+        simulation_result = {
+            "status": "UNKNOWN",
+            "raw_result": str(simulation_result),
+        }
+
+    if normalize_text(
+        simulation_result.get("status")
+    ).upper() not in {"EXECUTED", "SUCCESS", "COMPLETED"}:
+        return {
+            "status": "FAILED",
+            "overall_status": "NOT_VERIFIED",
+            "evidence_level": "NOT_VERIFIED",
+            "simulation_result": simulation_result,
+            "message": "ngspice did not report a successful execution.",
+        }
+
+    if parse_ngspice_result is None:
+        return {
+            "status": "EXECUTED",
+            "overall_status": "NOT_VERIFIED",
+            "evidence_level": "SIMULATION",
+            "simulation_result": simulation_result,
+            "message": (
+                "Simulation executed, but the result parser "
+                "is unavailable. Metrics were not verified."
+            ),
+        }
+
+    try:
+        parsed = parse_ngspice_result(
+            simulation_result,
+            task.get("simulation_specs", {}),
+        )
+
+        if not isinstance(parsed, dict):
+            parsed = {
+                "status": "UNKNOWN",
+                "raw_result": str(parsed),
+            }
+
+        overall = normalize_text(
+            parsed.get("overall_status")
+            or parsed.get("status")
+        ).upper()
+
+        if overall == "PASS":
+            evidence = "VERIFIED"
+        elif overall == "FAIL":
+            evidence = "VERIFIED"
+        else:
+            overall = "NOT_VERIFIED"
+            evidence = "SIMULATION"
+
+        return {
+            "status": parsed.get("status", "PARSED"),
+            "overall_status": overall,
+            "evidence_level": evidence,
+            "simulation_result": simulation_result,
+            "parsed_result": parsed,
+            "metrics": parsed.get("metrics", {}),
+            "verification": parsed.get("verification", {}),
+            "errors": parsed.get("errors", []),
+        }
+
+    except Exception as exc:
+        logger.exception("SPICE result parsing failed")
+
+        return {
+            "status": "PARSE_FAILED",
+            "overall_status": "NOT_VERIFIED",
+            "evidence_level": "SIMULATION",
+            "simulation_result": simulation_result,
+            "error": str(exc),
+        }
+
+
+# ------------------------------------------------------------
+# OTA PVT SWEEP
+# ------------------------------------------------------------
+
+def resolve_pvt_config_path(
+    task: Dict[str, Any],
+) -> Optional[Path]:
+    config_value = task.get("simulation_config")
+
+    if isinstance(config_value, dict):
+        config_value = (
+            config_value.get("config_path")
+            or config_value.get("path")
+        )
+
+    if not config_value:
+        return None
+
+    path = Path(str(config_value))
+
+    if not path.is_absolute():
+        # Project config paths are relative to repository root.
+        path = Path.cwd() / path
+
+    return path
+
+
+def run_pvt_sweep(
+    task: Dict[str, Any],
+) -> Dict[str, Any]:
+    if run_ota_pvt_sweep is None:
+        return {
+            "status": "NOT_AVAILABLE",
+            "overall_status": "NOT_VERIFIED",
+            "evidence_level": "NOT_VERIFIED",
+            "message": "ota_pvt_sweep module is unavailable.",
+        }
+
+    config_path = resolve_pvt_config_path(task)
+
+    if config_path is None:
+        return {
+            "status": "NOT_CONFIGURED",
+            "overall_status": "NOT_VERIFIED",
+            "evidence_level": "NOT_VERIFIED",
+            "message": "PVT sweep config_path is missing.",
+        }
+
+    if not config_path.exists():
+        return {
+            "status": "CONFIG_NOT_FOUND",
+            "overall_status": "NOT_VERIFIED",
+            "evidence_level": "NOT_VERIFIED",
+            "config_path": str(config_path),
+            "message": "PVT sweep configuration file does not exist.",
+        }
+
+    try:
+        result = run_ota_pvt_sweep(str(config_path))
+
+        if not isinstance(result, dict):
+            return {
+                "status": "UNKNOWN",
+                "overall_status": "NOT_VERIFIED",
+                "evidence_level": "NOT_VERIFIED",
+                "raw_result": str(result),
+            }
+
+        overall = normalize_text(
+            result.get("overall_status")
+            or result.get("status")
+        ).upper()
+
+        if overall not in {"PASS", "FAIL"}:
+            overall = "NOT_VERIFIED"
+
+        evidence = (
+            "VERIFIED"
+            if overall in {"PASS", "FAIL"}
+            else "SIMULATION"
+        )
+
+        return {
+            **result,
+            "status": result.get("status", overall),
+            "overall_status": overall,
+            "evidence_level": evidence,
+            "config_path": str(config_path),
+        }
+
+    except Exception as exc:
+        logger.exception("OTA PVT sweep failed")
+
+        return {
+            "status": "FAILED",
+            "overall_status": "NOT_VERIFIED",
+            "evidence_level": "NOT_VERIFIED",
+            "config_path": str(config_path),
+            "error": str(exc),
+            "traceback": traceback.format_exc(),
+        }
+
+
+# ------------------------------------------------------------
+# TASK EXECUTION
+# ------------------------------------------------------------
+
+def analyze_task(
+    task: Dict[str, Any],
+    project: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Execute one engineering task:
+      1. AI analysis
+      2. Optional EDA simulation
+      3. Optional result parsing and verification
+    """
+
+    ai_result = run_ai_analysis(task, project)
+
+    simulation_result = None
+
+    simulation_enabled = (
+        task.get("simulation_enabled") is True
+    )
+
+    simulation_mode = normalize_text(
+        task.get("simulation_mode", "SINGLE")
+    ).upper()
+
+    domain = normalize_domain(project)
+
+    if simulation_enabled:
+        if domain == "Analog IC" and simulation_mode == "PVT_SWEEP":
+            simulation_result = run_pvt_sweep(task)
+
+        elif domain == "Analog IC":
+            simulation_result = run_single_simulation(task)
+
+        else:
+            simulation_result = {
+                "status": "NOT_SUPPORTED",
+                "overall_status": "NOT_VERIFIED",
+                "evidence_level": "NOT_VERIFIED",
+                "message": (
+                    "This engine currently only integrates "
+                    "ngspice simulation for Analog IC tasks."
+                ),
+            }
+
+    else:
+        simulation_result = {
+            "status": "NOT_ENABLED",
+            "overall_status": "NOT_VERIFIED",
+            "evidence_level": "NOT_VERIFIED",
+            "message": (
+                "Simulation is disabled. "
+                "Only AI engineering analysis was performed."
+            ),
+        }
+
+    return {
+        "task_id": normalize_task_id(task),
+        "project_id": normalize_text(task.get("project_id")),
+        "domain": domain,
+        "ai_analysis": ai_result,
+        "simulation_result": simulation_result,
+        "execution_timestamp": current_time(),
+    }
+
+
+# ------------------------------------------------------------
+# MANAGER REVIEW
+# ------------------------------------------------------------
+
+def build_manager_review(
+    execution_results: List[Dict[str, Any]],
+    state: Dict[str, Any],
+) -> Dict[str, Any]:
+    lines = []
+
+    for result in execution_results:
+        task_id = result.get("task_id", "UNKNOWN")
+        project_id = result.get("project_id", "UNKNOWN")
+
+        ai = result.get("ai_analysis", {})
+        sim = result.get("simulation_result", {})
+
+        sim_status = normalize_text(
+            sim.get("overall_status")
+            or sim.get("status")
+            or "NOT_VERIFIED"
+        ).upper()
 
         lines.append(
-            f"- {project.get('name')} "
-            f"| Progress: {project.get('progress')}% "
-            f"| Risk: {score} ({lamp(score)})"
+            f"""
+Task: {task_id}
+Project: {project_id}
+Domain: {result.get("domain", "")}
+AI status: {ai.get("status", "UNKNOWN")}
+Simulation status: {sim_status}
+Evidence level: {sim.get("evidence_level", "NOT_VERIFIED")}
+AI analysis:
+{ai.get("content", "")}
+Simulation details:
+{json.dumps(sim, ensure_ascii=False, default=str)}
+""".strip()
         )
 
-    lines.extend([
-        "",
-        "## Assigned Tasks",
-        ""
-    ])
+    project_risks = []
 
-    for task in tasks:
+    for project_id, project in state.get("projects", {}).items():
+        project_risks.append({
+            "project_id": project_id,
+            "name": project.get("name"),
+            "domain": project.get("domain"),
+            "risk_score": risk_score(project),
+            "progress": project.get("progress", 0),
+            "target_progress": project.get("target_progress", 0),
+            "blockers": project.get("blockers", []),
+        })
 
-        lines.extend([
-            f"### {task.get('task_id')} - {task.get('title')}",
-            f"- Project: {task.get('project_name')}",
-            f"- Domain: {task.get('domain')}",
-            f"- Priority: {task.get('priority')}",
-            f"- Estimated hours: {task.get('hours')}",
-            f"- Objective: {task.get('objective')}",
-            f"- Acceptance: {task.get('acceptance')}",
-            f"- Simulation enabled: {task.get('simulation_enabled')}",
-            ""
-        ])
+    prompt = f"""
+You are the IC Design Manager Agent.
 
-    return "\n".join(lines)
+Review today's engineering execution.
+
+ENGINEER RESULTS
+================
+{chr(10).join(lines)}
+
+PROJECT RISK SUMMARY
+====================
+{json.dumps(project_risks, ensure_ascii=False, indent=2)}
+
+Review requirements:
+1. Identify critical engineering risks.
+2. Identify missing verification evidence.
+3. Distinguish AI analysis from actual EDA simulation.
+4. Do not claim silicon validation without silicon data.
+5. Identify tasks that failed or remain NOT_VERIFIED.
+6. Recommend next engineering actions.
+7. Identify schedule risks and blockers.
+8. Give a concise management conclusion.
+
+Output:
+- Executive Summary
+- Critical Risks
+- Verification Review
+- Schedule Review
+- Required Actions
+- Manager Decision
+""".strip()
+
+    try:
+        # Current llm.py interface:
+        # manager_summary(prompt) -> string
+        summary = manager_summary(prompt)
+
+        if isinstance(summary, tuple):
+            summary = summary[0]
+
+        return {
+            "status": "COMPLETED",
+            "provider": "GROQ_OR_CONFIGURED_PROVIDER",
+            "summary": str(summary),
+            "timestamp": current_time(),
+        }
+
+    except Exception as exc:
+        logger.exception("Manager summary failed")
+
+        return {
+            "status": "FAILED",
+            "provider": "LOCAL_FALLBACK",
+            "summary": (
+                "Manager AI review failed.\n"
+                "Please review the engineer reports and simulation "
+                "results manually.\n"
+                f"Error: {exc}"
+            ),
+            "timestamp": current_time(),
+            "error": str(exc),
+        }
 
 
-def render_engineer_report(state):
+# ------------------------------------------------------------
+# REPORT GENERATION
+# ------------------------------------------------------------
 
-    date_key = now().date().isoformat()
+def simulation_status(result: Dict[str, Any]) -> str:
+    sim = result.get("simulation_result") or {}
 
+    return normalize_text(
+        sim.get("overall_status")
+        or sim.get("status")
+        or "NOT_VERIFIED"
+    ).upper()
+
+
+def render_engineer_report(
+    execution_results: List[Dict[str, Any]],
+    manager_review: Dict[str, Any],
+) -> str:
     lines = [
-        "# Daily Engineer Execution Report",
+        "# IC Design Agent - Daily Engineer Execution",
         "",
-        f"Date: {date_key}",
-        ""
+        f"- Date: {current_date()}",
+        f"- Generated: {current_time()}",
+        f"- Tasks executed: {len(execution_results)}",
+        "",
+        "## Evidence Classification",
+        "",
+        "- AI_ANALYSIS: AI-generated engineering analysis.",
+        "- SIMULATION: EDA simulation was executed.",
+        "- VERIFIED: Simulation metrics were parsed and checked.",
+        "- NOT_VERIFIED: Verification evidence is incomplete.",
+        "",
+        "---",
+        "",
     ]
 
-    for task in state.get("tasks", []):
+    for result in execution_results:
+        task_id = result.get("task_id", "UNKNOWN")
+        project_id = result.get("project_id", "UNKNOWN")
+        domain = result.get("domain", "UNKNOWN")
 
-        simulation = task.get("simulation_result") or {}
-
-        verification = task.get(
-            "verification_result"
-        ) or {}
-
-        lines.extend([
-            f"## {task.get('task_id')} - {task.get('title')}",
-            "",
-            f"- Project: {task.get('project_name')}",
-            f"- Domain: {task.get('domain')}",
-            f"- Task status: {task.get('status')}",
-            f"- AI status: {task.get('ai_status', 'NOT EXECUTED')}",
-            f"- EDA execution: {simulation.get('status', 'NOT EXECUTED')}",
-            f"- Verification: {task.get('verification_status', 'NOT VERIFIED')}",
-            "",
-            "### Evidence",
-            ""
-        ])
-
-        for item in task.get("evidence", []):
-            lines.append(f"- {item}")
+        ai = result.get("ai_analysis", {})
+        sim = result.get("simulation_result") or {}
 
         lines.extend([
+            f"## Task {task_id}",
+            "",
+            f"- Project: {project_id}",
+            f"- Domain: {domain}",
+            f"- AI status: {ai.get('status', 'UNKNOWN')}",
+            f"- AI provider: {ai.get('provider', 'UNKNOWN')}",
+            f"- Simulation status: {simulation_status(result)}",
+            f"- Evidence level: {sim.get('evidence_level', 'NOT_VERIFIED')}",
             "",
             "### AI Engineering Analysis",
             "",
-            task.get("ai_analysis", "No analysis available."),
+            normalize_text(ai.get("content")) or "No AI analysis.",
             "",
             "### Simulation Result",
             "",
             "```json",
-            json.dumps(
-                simulation,
-                ensure_ascii=False,
-                indent=2,
-                default=str
-            ),
-            "```",
-            "",
-            "### Verification Result",
-            "",
-            "```json",
-            json.dumps(
-                verification,
-                ensure_ascii=False,
-                indent=2,
-                default=str
-            ),
+            json.dumps(sim, ensure_ascii=False, indent=2, default=str),
             "```",
             "",
             "---",
-            ""
+            "",
         ])
+
+    lines.extend([
+        "## Manager Review",
+        "",
+        normalize_text(manager_review.get("summary"))
+        or "Manager review unavailable.",
+        "",
+    ])
 
     return "\n".join(lines)
 
 
-def render_dashboard(state):
+def render_dashboard(state: Dict[str, Any]) -> str:
+    projects = state.get("projects", {})
 
     lines = [
         "# IC Design Agent Dashboard",
         "",
-        f"Last dispatch: {state.get('last_dispatch')}",
-        f"Last execution: {state.get('last_execution')}",
+        f"- Updated: {current_time()}",
+        f"- Last dispatch: {state.get('last_dispatch')}",
+        f"- Projects: {len(projects)}",
         "",
-        "## Project Status",
-        ""
+        "| Project | Domain | Progress | Target | Risk | Blockers |",
+        "|---|---|---:|---:|---:|---:|",
     ]
 
-    for project in state.get("projects", []):
+    for project_id, project in projects.items():
+        blockers = project.get("blockers", [])
 
-        score = risk_score(project)
-
-        lines.extend([
-            f"### {project.get('name')}",
-            f"- Domain: {project.get('domain')}",
-            f"- Deadline: {project.get('deadline')}",
-            f"- Progress: {project.get('progress')}%",
-            f"- Target: {project.get('target_progress')}%",
-            f"- Risk: {score} ({lamp(score)})",
-            f"- Blockers: {len(project.get('blockers', []))}",
-            ""
-        ])
-
-    lines.extend([
-        "## Daily Tasks",
-        ""
-    ])
-
-    for task in state.get("tasks", []):
-
-        simulation = task.get("simulation_result") or {}
+        if not isinstance(blockers, list):
+            blockers = []
 
         lines.append(
-            f"- {task.get('task_id')} "
-            f"| {task.get('title')} "
-            f"| AI: {task.get('ai_status', 'NOT EXECUTED')} "
-            f"| EDA: {simulation.get('status', 'NOT EXECUTED')} "
-            f"| Verification: {task.get('verification_status', 'NOT VERIFIED')}"
+            "| {name} | {domain} | {progress}% | {target}% | "
+            "{risk}/100 | {blockers} |".format(
+                name=project.get("name", project_id),
+                domain=project.get("domain", ""),
+                progress=safe_int(project.get("progress", 0)),
+                target=safe_int(project.get("target_progress", 0)),
+                risk=risk_score(project),
+                blockers=len(blockers),
+            )
+        )
+
+    lines.extend([
+        "",
+        "## Current Daily Tasks",
+        "",
+    ])
+
+    for task in state.get("daily_tasks", []):
+        lines.append(
+            "- [{status}] {task_id}: {title} ({domain})".format(
+                status=task.get("status", "PENDING"),
+                task_id=task.get("id", ""),
+                title=task.get("title", ""),
+                domain=task.get("domain", ""),
+            )
         )
 
     return "\n".join(lines)
 
 
-# ============================================================
-# 9. STATUS COMMAND
-# ============================================================
+def write_daily_reports(
+    execution_results: List[Dict[str, Any]],
+    manager_review: Dict[str, Any],
+    state: Dict[str, Any],
+) -> None:
+    ensure_directories()
 
-def status():
+    date_tag = current_date()
 
-    state = init_state()
+    engineer_report = render_engineer_report(
+        execution_results,
+        manager_review,
+    )
 
-    result = {
-        "last_dispatch": state.get("last_dispatch"),
-        "last_execution": state.get("last_execution"),
-        "projects": [],
-        "tasks": []
-    }
+    dashboard = render_dashboard(state)
 
-    for project in state.get("projects", []):
+    (REPORTS / f"engineer_execution_{date_tag}.md").write_text(
+        engineer_report,
+        encoding="utf-8",
+    )
 
-        score = risk_score(project)
+    (REPORTS / f"dashboard_{date_tag}.md").write_text(
+        dashboard,
+        encoding="utf-8",
+    )
 
-        result["projects"].append({
-            "id": project.get("id"),
-            "name": project.get("name"),
-            "domain": project.get("domain"),
-            "progress": project.get("progress"),
-            "target_progress": project.get("target_progress"),
-            "risk_score": score,
-            "risk_level": lamp(score),
-            "blockers": project.get("blockers", [])
-        })
+    # Stable latest copies for downstream workflows.
+    (REPORTS / "latest_engineer_execution.md").write_text(
+        engineer_report,
+        encoding="utf-8",
+    )
 
-    for task in state.get("tasks", []):
+    (REPORTS / "latest_dashboard.md").write_text(
+        dashboard,
+        encoding="utf-8",
+    )
 
-        simulation = task.get("simulation_result") or {}
-
-        result["tasks"].append({
-            "task_id": task.get("task_id"),
-            "project_id": task.get("project_id"),
-            "title": task.get("title"),
-            "status": task.get("status"),
-            "ai_status": task.get("ai_status", "NOT EXECUTED"),
-            "eda_status": simulation.get(
-                "status",
-                "NOT EXECUTED"
-            ),
-            "verification_status": task.get(
-                "verification_status",
-                "NOT VERIFIED"
-            )
-        })
-
-    return json.dumps(
-        result,
-        ensure_ascii=False,
-        indent=2,
-        default=str
+    write_json(
+        REPORTS / f"execution_{date_tag}.json",
+        {
+            "date": date_tag,
+            "execution_results": execution_results,
+            "manager_review": manager_review,
+        },
     )
 
 
-# ============================================================
-# 10. SIMULATION / DEVELOPMENT MODE
-# ============================================================
+# ------------------------------------------------------------
+# DAILY DISPATCH
+# ------------------------------------------------------------
 
-def simulate(days=5):
+def dispatch(force: bool = False) -> Dict[str, Any]:
     """
-    Management-only dry run.
+    Daily Manager Agent dispatch.
 
-    Does not call Groq.
-    Does not execute ngspice.
-    Does not create engineering verification evidence.
+    By default, only one dispatch is generated per calendar day.
+    Use force=True to regenerate today's dispatch.
+    """
+
+    state = init_state()
+    today = current_date()
+
+    if (
+        not force
+        and state.get("last_dispatch") == today
+        and state.get("daily_tasks")
+    ):
+        return {
+            "status": "ALREADY_DISPATCHED",
+            "date": today,
+            "tasks": state["daily_tasks"],
+            "message": "Today's task dispatch already exists.",
+        }
+
+    selected_tasks = choose_tasks(state)
+
+    for task in selected_tasks:
+        task["status"] = "DISPATCHED"
+        task["dispatched_at"] = current_time()
+
+    state["daily_tasks"] = selected_tasks
+    state["last_dispatch"] = today
+
+    dispatch_record = {
+        "date": today,
+        "timestamp": current_time(),
+        "task_count": len(selected_tasks),
+        "tasks": selected_tasks,
+    }
+
+    state.setdefault("dispatch_history", [])
+    state["dispatch_history"].append(dispatch_record)
+
+    save_state(state)
+
+    ensure_directories()
+
+    dispatch_lines = [
+        "# IC Design Agent - Daily Manager Dispatch",
+        "",
+        f"- Date: {today}",
+        f"- Tasks selected: {len(selected_tasks)}",
+        "",
+    ]
+
+    for task in selected_tasks:
+        dispatch_lines.extend([
+            f"## {task.get('id')} - {task.get('title', '')}",
+            "",
+            f"- Project: {task.get('project_id')}",
+            f"- Domain: {task.get('domain')}",
+            f"- Priority: {task.get('priority')}",
+            f"- Simulation enabled: {task.get('simulation_enabled', False)}",
+            f"- Simulation mode: {task.get('simulation_mode', 'SINGLE')}",
+            f"- Objective: {task.get('objective', '')}",
+            f"- Acceptance: {task.get('acceptance', '')}",
+            "",
+        ])
+
+    (REPORTS / f"manager_dispatch_{today}.md").write_text(
+        "\n".join(dispatch_lines),
+        encoding="utf-8",
+    )
+
+    return {
+        "status": "DISPATCHED",
+        "date": today,
+        "tasks": selected_tasks,
+        "task_count": len(selected_tasks),
+    }
+
+
+# ------------------------------------------------------------
+# DAILY ENGINEER EXECUTION
+# ------------------------------------------------------------
+
+def update_task_runtime_status(
+    state: Dict[str, Any],
+    task_id: str,
+    status: str,
+    execution_result: Optional[Dict[str, Any]] = None,
+) -> None:
+    for task in state.get("task_pool", []):
+        if normalize_task_id(task) == task_id:
+            task["status"] = status
+            task["last_execution_at"] = current_time()
+
+            if execution_result is not None:
+                task["last_execution_status"] = (
+                    simulation_status(execution_result)
+                )
+
+    for task in state.get("daily_tasks", []):
+        if normalize_task_id(task) == task_id:
+            task["status"] = status
+            task["last_execution_at"] = current_time()
+
+
+def execute() -> Dict[str, Any]:
+    """
+    Execute today's dispatched engineering tasks.
+
+    A task's workflow status COMPLETED means the execution process
+    finished. It does NOT automatically mean engineering acceptance
+    criteria passed.
     """
 
     state = init_state()
 
-    output = []
+    daily_tasks = state.get("daily_tasks", [])
 
-    for offset in range(days):
+    if not daily_tasks:
+        dispatch_result = dispatch()
 
-        simulated_date = (
-            now().date()
+        if dispatch_result.get("status") not in {
+            "DISPATCHED",
+            "ALREADY_DISPATCHED",
+        }:
+            return dispatch_result
+
+        state = load_state()
+        daily_tasks = state.get("daily_tasks", [])
+
+    if not daily_tasks:
+        return {
+            "status": "NO_TASKS",
+            "message": "No tasks available for execution.",
+        }
+
+    execution_results = []
+
+    for task in daily_tasks:
+        task_id = normalize_task_id(task)
+        project_id = normalize_text(task.get("project_id"))
+
+        project = state.get("projects", {}).get(
+            project_id,
+            {
+                "id": project_id,
+                "name": task.get("project_name", project_id),
+                "domain": task.get("domain", ""),
+            },
         )
 
-        output.append({
-            "day": offset + 1,
-            "projects": len(state.get("projects", [])),
-            "available_tasks": sum(
-                len(p.get("task_pool", []))
-                for p in state.get("projects", [])
-            ),
-            "mode": "DRY_RUN"
+        logger.info(
+            "Executing task %s - %s",
+            task_id,
+            task.get("title", ""),
+        )
+
+        try:
+            result = analyze_task(task, project)
+
+            # Execution process completed; verification is separate.
+            result["workflow_status"] = "COMPLETED"
+
+            update_task_runtime_status(
+                state,
+                task_id,
+                "COMPLETED",
+                result,
+            )
+
+        except Exception as exc:
+            logger.exception("Task execution failed: %s", task_id)
+
+            result = {
+                "task_id": task_id,
+                "project_id": project_id,
+                "domain": task.get("domain"),
+                "workflow_status": "FAILED",
+                "ai_analysis": {
+                    "status": "FAILED",
+                    "content": "",
+                },
+                "simulation_result": {
+                    "status": "FAILED",
+                    "overall_status": "NOT_VERIFIED",
+                    "evidence_level": "NOT_VERIFIED",
+                    "error": str(exc),
+                },
+                "error": str(exc),
+                "traceback": traceback.format_exc(),
+                "execution_timestamp": current_time(),
+            }
+
+            update_task_runtime_status(
+                state,
+                task_id,
+                "FAILED",
+                result,
+            )
+
+        execution_results.append(result)
+
+    manager_review = build_manager_review(
+        execution_results,
+        state,
+    )
+
+    state.setdefault("execution_history", [])
+
+    execution_record = {
+        "date": current_date(),
+        "timestamp": current_time(),
+        "task_count": len(execution_results),
+        "execution_results": execution_results,
+        "manager_review": manager_review,
+    }
+
+    state["execution_history"].append(execution_record)
+
+    state.setdefault("manager_reviews", [])
+    state["manager_reviews"].append(manager_review)
+
+    # Keep history from growing indefinitely.
+    state["execution_history"] = state["execution_history"][-90:]
+    state["manager_reviews"] = state["manager_reviews"][-90:]
+
+    write_daily_reports(
+        execution_results,
+        manager_review,
+        state,
+    )
+
+    save_state(state)
+
+    return {
+        "status": "COMPLETED",
+        "date": current_date(),
+        "task_count": len(execution_results),
+        "execution_results": execution_results,
+        "manager_review": manager_review,
+    }
+
+
+# ------------------------------------------------------------
+# STATUS
+# ------------------------------------------------------------
+
+def status() -> Dict[str, Any]:
+    state = init_state()
+
+    projects = state.get("projects", {})
+    tasks = state.get("task_pool", [])
+
+    task_counts = {
+        "PENDING": 0,
+        "DISPATCHED": 0,
+        "COMPLETED": 0,
+        "FAILED": 0,
+        "OTHER": 0,
+    }
+
+    for task in tasks:
+        task_status = normalize_text(
+            task.get("status", "PENDING")
+        ).upper()
+
+        if task_status in task_counts:
+            task_counts[task_status] += 1
+        else:
+            task_counts["OTHER"] += 1
+
+    project_summary = []
+
+    for project_id, project in projects.items():
+        project_summary.append({
+            "id": project_id,
+            "name": project.get("name"),
+            "domain": project.get("domain"),
+            "progress": project.get("progress", 0),
+            "target_progress": project.get("target_progress", 0),
+            "risk_score": risk_score(project),
+            "blockers": project.get("blockers", []),
         })
 
-    return output
+    result = {
+        "date": current_date(),
+        "last_dispatch": state.get("last_dispatch"),
+        "project_count": len(projects),
+        "task_count": len(tasks),
+        "task_status": task_counts,
+        "projects": project_summary,
+        "daily_tasks": state.get("daily_tasks", []),
+    }
+
+    ensure_directories()
+
+    (REPORTS / "status.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    return result
+
+
+# ------------------------------------------------------------
+# SIMULATION / DIAGNOSTIC COMMAND
+# ------------------------------------------------------------
+
+def simulate(task_id: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Run simulation for one configured task.
+
+    If task_id is omitted, the first simulation-enabled task is used.
+    """
+
+    state = init_state()
+
+    candidates = [
+        task for task in state.get("task_pool", [])
+        if task.get("simulation_enabled") is True
+    ]
+
+    if task_id:
+        candidates = [
+            task for task in candidates
+            if normalize_task_id(task) == task_id
+        ]
+
+    if not candidates:
+        return {
+            "status": "NO_SIMULATION_TASK",
+            "message": "No enabled simulation task was found.",
+        }
+
+    task = candidates[0]
+    project_id = normalize_text(task.get("project_id"))
+
+    project = state.get("projects", {}).get(project_id, {})
+
+    result = analyze_task(task, project)
+
+    return {
+        "status": "COMPLETED",
+        "task_id": normalize_task_id(task),
+        "result": result,
+    }
+
+
+# ------------------------------------------------------------
+# COMPATIBILITY ALIASES
+# ------------------------------------------------------------
+
+# Supports different __main__.py versions.
+
+def run_daily() -> Dict[str, Any]:
+    return dispatch()
+
+
+def run_execute() -> Dict[str, Any]:
+    return execute()
+
+
+def show_status() -> Dict[str, Any]:
+    return status()
+
+
+# ------------------------------------------------------------
+# COMMAND-LINE OUTPUT HELPERS
+# ------------------------------------------------------------
+
+def print_dispatch_result(result: Dict[str, Any]) -> None:
+    print("=" * 65)
+    print("IC DESIGN AGENT - MANAGER DISPATCH")
+    print("=" * 65)
+    print("Status:", result.get("status"))
+    print("Date:", result.get("date"))
+    print("Tasks:", result.get("task_count", len(result.get("tasks", []))))
+
+    for task in result.get("tasks", []):
+        print(
+            "-",
+            task.get("id"),
+            "|",
+            task.get("domain"),
+            "|",
+            task.get("title"),
+        )
+
+
+def print_execution_result(result: Dict[str, Any]) -> None:
+    print("=" * 65)
+    print("IC DESIGN AGENT - ENGINEER EXECUTION")
+    print("=" * 65)
+    print("Status:", result.get("status"))
+    print("Tasks:", result.get("task_count", 0))
+
+    for item in result.get("execution_results", []):
+        print(
+            "-",
+            item.get("task_id"),
+            "| Workflow:",
+            item.get("workflow_status"),
+            "| Verification:",
+            simulation_status(item),
+        )
+
+
+def print_status_result(result: Dict[str, Any]) -> None:
+    print("=" * 65)
+    print("IC DESIGN AGENT - STATUS")
+    print("=" * 65)
+    print("Date:", result.get("date"))
+    print("Projects:", result.get("project_count"))
+    print("Tasks:", result.get("task_count"))
+    print("Task status:", result.get("task_status"))
+
+    for project in result.get("projects", []):
+        print(
+            "-",
+            project.get("id"),
+            "|",
+            project.get("domain"),
+            "| Progress:",
+            project.get("progress"),
+            "| Risk:",
+            project.get("risk_score"),
+        )
+
+
+# ------------------------------------------------------------
+# MODULE ENTRY HELPERS
+# ------------------------------------------------------------
+
+def main_daily() -> None:
+    print_dispatch_result(dispatch())
+
+
+def main_execute() -> None:
+    print_execution_result(execute())
+
+
+def main_status() -> None:
+    print_status_result(status())
