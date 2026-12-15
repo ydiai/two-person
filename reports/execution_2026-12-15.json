@@ -10,7 +10,7 @@
         "provider": "NONE",
         "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
         "evidence_level": "NOT_VERIFIED",
-        "timestamp": "2026-12-15T08:04:28+00:00",
+        "timestamp": "2026-12-15T08:05:05+00:00",
         "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
       },
       "simulation_result": {
@@ -19,7 +19,7 @@
         "evidence_level": "NOT_VERIFIED",
         "message": "Simulation is disabled. Only AI engineering analysis was performed."
       },
-      "execution_timestamp": "2026-12-15T08:04:28+00:00",
+      "execution_timestamp": "2026-12-15T08:05:05+00:00",
       "workflow_status": "COMPLETED"
     },
     {
@@ -31,7 +31,7 @@
         "provider": "NONE",
         "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
         "evidence_level": "NOT_VERIFIED",
-        "timestamp": "2026-12-15T08:04:28+00:00",
+        "timestamp": "2026-12-15T08:05:05+00:00",
         "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
       },
       "simulation_result": {
@@ -40,7 +40,7 @@
         "evidence_level": "NOT_VERIFIED",
         "message": "Simulation is disabled. Only AI engineering analysis was performed."
       },
-      "execution_timestamp": "2026-12-15T08:04:28+00:00",
+      "execution_timestamp": "2026-12-15T08:05:05+00:00",
       "workflow_status": "COMPLETED"
     },
     {
@@ -52,7 +52,7 @@
         "provider": "NONE",
         "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
         "evidence_level": "NOT_VERIFIED",
-        "timestamp": "2026-12-15T08:04:29+00:00",
+        "timestamp": "2026-12-15T08:05:05+00:00",
         "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
       },
       "simulation_result": {
@@ -61,7 +61,7 @@
         "evidence_level": "NOT_VERIFIED",
         "message": "Simulation is disabled. Only AI engineering analysis was performed."
       },
-      "execution_timestamp": "2026-12-15T08:04:29+00:00",
+      "execution_timestamp": "2026-12-15T08:05:05+00:00",
       "workflow_status": "COMPLETED"
     },
     {
@@ -73,7 +73,7 @@
         "provider": "NONE",
         "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
         "evidence_level": "NOT_VERIFIED",
-        "timestamp": "2026-12-15T08:04:29+00:00",
+        "timestamp": "2026-12-15T08:05:05+00:00",
         "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
       },
       "simulation_result": {
@@ -82,7 +82,7 @@
         "evidence_level": "NOT_VERIFIED",
         "message": "Simulation is disabled. Only AI engineering analysis was performed."
       },
-      "execution_timestamp": "2026-12-15T08:04:29+00:00",
+      "execution_timestamp": "2026-12-15T08:05:05+00:00",
       "workflow_status": "COMPLETED"
     },
     {
@@ -94,7 +94,7 @@
         "provider": "NONE",
         "content": "AI analysis unavailable. No AI-generated engineering conclusion is claimed.",
         "evidence_level": "NOT_VERIFIED",
-        "timestamp": "2026-12-15T08:04:29+00:00",
+        "timestamp": "2026-12-15T08:05:06+00:00",
         "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}"
       },
       "simulation_result": {
@@ -103,7 +103,7 @@
         "evidence_level": "NOT_VERIFIED",
         "message": "Simulation is disabled. Only AI engineering analysis was performed."
       },
-      "execution_timestamp": "2026-12-15T08:04:29+00:00",
+      "execution_timestamp": "2026-12-15T08:05:06+00:00",
       "workflow_status": "COMPLETED"
     }
   ],
@@ -111,6 +111,6 @@
     "status": "COMPLETED",
     "provider": "GROQ_OR_CONFIGURED_PROVIDER",
     "summary": "",
-    "timestamp": "2026-12-15T08:04:29+00:00"
+    "timestamp": "2026-12-15T08:05:06+00:00"
   }
 }
