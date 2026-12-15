@@ -1,3 +1,4 @@
+from .eda.ngspice_runner import run_ngspice
 import random
 from datetime import date
 
