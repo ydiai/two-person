@@ -11,6 +11,7 @@ $MODEL_DIRECTIVE
 * Supply and load parameters
 .param VDD=$VDD
 .param CLOAD=$CLOAD
+.temp $TEMP_C
 
 * ------------------------------------------------------------
 * TODO: Insert your actual OTA transistor-level netlist here.
