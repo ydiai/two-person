@@ -1,3 +1,4 @@
+
 name: Daily Manager Dispatch
 
 on:
@@ -18,13 +19,16 @@ jobs:
 
     env:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GROQ_MODEL: ${{ vars.GROQ_MODEL }}
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
           ref: main
 
-      - uses: actions/setup-python@v5
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
@@ -34,7 +38,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
-      # 確認 Groq SDK 已安裝
+      # 確認 Groq SDK
       - name: Verify Groq SDK
         run: |
           python -m pip show groq
@@ -42,7 +46,8 @@ jobs:
 
       # 執行 Manager Agent
       - name: Run manager dispatch
-        run: python -m ic_agent daily
+        run: |
+          python -m ic_agent daily
 
       # 儲存任務狀態及報告
       - name: Commit dispatch and state
