@@ -1141,7 +1141,7 @@ if not run_dir.exists():
         f"Simulation directory not found: {run_dir}"
     )
 
-    return result
+        return result
 
     if not run_dir.exists():
 
