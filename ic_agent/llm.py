@@ -15,11 +15,12 @@ INPUT_PRICE = float(os.getenv("INPUT_PRICE_PER_MILLION", "3.0"))
 OUTPUT_PRICE = float(os.getenv("OUTPUT_PRICE_PER_MILLION", "15.0"))
 
 
-def call_claude(
+def call_groq(
     prompt,
     agent="Engineer",
     project="General",
-    max_tokens=3000
+    max_tokens=3000,
+    system_prompt=None
 ):
     estimated_cost = (
         max_tokens * OUTPUT_PRICE / 1_000_000
