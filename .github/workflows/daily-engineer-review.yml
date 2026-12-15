@@ -15,10 +15,11 @@ concurrency:
 jobs:
   execute-review:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     env:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      GROQ_MODEL: ${{ vars.GROQ_MODEL }}
+      GROQ_MODEL: ${{ vars.GROQ_MODEL || 'llama-3.3-70b-versatile' }}
 
     steps:
       - name: Checkout repository
@@ -31,40 +32,62 @@ jobs:
         with:
           python-version: "3.11"
 
-      # 安裝 Python 套件
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
-      # 安裝 ngspice
       - name: Install ngspice
         run: |
           sudo apt-get update
           sudo apt-get install -y ngspice
 
-      # 確認 Groq SDK
       - name: Verify Groq SDK
         run: |
           python -m pip show groq
           python -c "from groq import Groq; print('Groq SDK OK')"
 
-      # 確認 ngspice
       - name: Verify ngspice
         run: |
           ngspice --version
           which ngspice
 
-      # 執行 Engineer Agent 與 Manager Review
-      - name: Run engineer execution and manager review
-        run: |
-          python -m ic_agent execute
+      - name: Run Engineer execution and Manager review
+        id: engineer
+        run: python -m ic_agent execute
 
-      # 儲存任務狀態及報告
-      - name: Commit report and state
+      # 即使 Engineer 執行失敗，也盡量保留已產生的 Log / Report。
+      - name: Upload EDA logs and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engineer-eda-reports-${{ github.run_id }}
+          path: |
+            reports/eda/ngspice/
+            reports/*engineer-report.md
+            reports/dashboard.md
+            data/state.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      # 即使 Engineer step 失敗，也提交已成功寫出的 state / reports。
+      - name: Commit report, state, and EDA logs
+        if: always() && !cancelled()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/state.json reports/
-          git diff --cached --quiet || git commit -m "chore(agent): engineer EOD report and manager review"
-          git push
+
+          if [ -f data/state.json ]; then
+            git add data/state.json
+          fi
+
+          if [ -d reports ]; then
+            git add reports/
+          fi
+
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(agent): engineer EOD report and EDA evidence"
+            git push
+          else
+            echo "No state, report, or EDA evidence changes to commit."
+          fi
