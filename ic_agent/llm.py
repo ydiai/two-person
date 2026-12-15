@@ -1,34 +1,62 @@
-"""Optional Anthropic summary adapter. LLM text is never treated as engineering evidence."""
-import json
 import os
-import urllib.request
-import urllib.error
+import anthropic
 
-def manager_summary(prompt, fallback):
-    key = os.getenv("ANTHROPIC_API_KEY")
-    if not key:
-        return fallback, "deterministic"
-    model = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-5")
-    payload = {
-        "model": model,
-        "max_tokens": 900,
-        "system": "你是 IC Design 專案主管助理。只根據提供資料摘要，不得杜撰量測、模擬或 sign-off。清楚標示模擬資料。",
-        "messages": [{"role": "user", "content": prompt}]
-    }
-    req = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "x-api-key": key,
-            "anthropic-version": "2023-06-01",
-            "content-type": "application/json"
-        },
-        method="POST"
+from ic_agent.usage import record_usage
+from ic_agent.budget import can_call_api
+
+
+MODEL = os.getenv(
+    "ANTHROPIC_MODEL",
+    "claude-sonnet-4-5"
+)
+
+# 請依實際使用模型的官方價格設定，單位 USD / 1M tokens。
+INPUT_PRICE = float(os.getenv("INPUT_PRICE_PER_MILLION", "3.0"))
+OUTPUT_PRICE = float(os.getenv("OUTPUT_PRICE_PER_MILLION", "15.0"))
+
+
+def call_claude(
+    prompt,
+    agent="Engineer",
+    project="General",
+    max_tokens=3000
+):
+    estimated_cost = (
+        max_tokens * OUTPUT_PRICE / 1_000_000
+        + 3000 * INPUT_PRICE / 1_000_000
     )
-    try:
-        with urllib.request.urlopen(req, timeout=35) as res:
-            data = json.loads(res.read().decode("utf-8"))
-        text = "\n".join(x.get("text", "") for x in data.get("content", []) if x.get("type") == "text")
-        return (text or fallback), f"anthropic:{model}"
-    except Exception as exc:
-        return fallback + f"\n\n> LLM 摘要服務失敗，已回退 deterministic 模式：`{type(exc).__name__}: {exc}`", "fallback"
+
+    if not can_call_api(estimated_cost):
+        raise RuntimeError(
+            "DAILY API BUDGET EXCEEDED. API call blocked."
+        )
+
+    client = anthropic.Anthropic(
+        api_key=os.environ["ANTHROPIC_API_KEY"]
+    )
+
+    response = client.messages.create(
+        model=MODEL,
+        max_tokens=max_tokens,
+        messages=[
+            {"role": "user", "content": prompt}
+        ]
+    )
+
+    usage = response.usage
+
+    record_usage(
+        agent=agent,
+        project=project,
+        model=MODEL,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        input_price_per_million=INPUT_PRICE,
+        output_price_per_million=OUTPUT_PRICE
+    )
+
+    return "\n".join(
+        block.text
+        for block in response.content
+        if block.type == "text"
+    )
