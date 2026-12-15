@@ -1,23 +1,38 @@
-import argparse
-from .engine import dispatch, execute, status, simulate
+
+import sys
+
+from ic_agent.cost_report import print_cost_report
+from ic_agent.budget import budget_status
+
 
 def main():
-    parser = argparse.ArgumentParser(description="IC Design Agent Team")
-    sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("daily", help="Manager daily dispatch")
-    sub.add_parser("execute", help="Engineer execution + manager review")
-    sub.add_parser("status", help="Show dashboard")
-    sim = sub.add_parser("simulate", help="Write isolated multi-day simulation summary")
-    sim.add_argument("--days", type=int, default=5)
-    args = parser.parse_args()
-    if args.cmd == "daily":
-        print(dispatch())
-    elif args.cmd == "execute":
-        print(execute())
-    elif args.cmd == "status":
-        print(status())
-    elif args.cmd == "simulate":
-        print(simulate(max(1, min(args.days, 30))))
+    if len(sys.argv) < 2:
+        print("Usage: python -m ic_agent [daily|execute|status|cost]")
+        return
+
+    command = sys.argv[1]
+
+    if command == "cost":
+        print_cost_report()
+
+    elif command == "budget":
+        print(budget_status())
+
+    elif command == "daily":
+        from ic_agent.engine import run_daily
+        run_daily()
+
+    elif command == "execute":
+        from ic_agent.engine import run_execute
+        run_execute()
+
+    elif command == "status":
+        from ic_agent.engine import show_status
+        show_status()
+
+    else:
+        print("Unknown command:", command)
+
 
 if __name__ == "__main__":
     main()
