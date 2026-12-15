@@ -22,7 +22,39 @@
           "acceptance": "提交 TT/SS/FF、VDD min/nom/max、Cload min/max 的 PM/UGB 表；所有 corner 達專案假設門檻。",
           "technical_context": "示範目標：PM ≥ 60°、UGB ≥ 20 MHz；需以實際 testbench 與 PDK 模型驗證。",
           "priority": 1,
-          "hours": 5
+          "hours": 5,
+          "simulation_enabled": false,
+          "spice_netlist": "",
+          "simulation_specs": {
+            "ac": {
+              "phase_margin_deg_min": 60,
+              "ugb_hz_min": 20000000
+            }
+          },
+          "simulation_config": {
+            "analysis": [
+              "OPERATING_POINT",
+              "AC_ANALYSIS"
+            ],
+            "corners": [
+              "TT",
+              "SS",
+              "FF"
+            ],
+            "vdd_conditions": [
+              "MIN",
+              "NOM",
+              "MAX"
+            ],
+            "load_conditions": [
+              "MIN",
+              "MAX"
+            ],
+            "required_metrics": [
+              "PHASE_MARGIN",
+              "UNITY_GAIN_FREQUENCY"
+            ]
+          }
         },
         {
           "id": "A02",
