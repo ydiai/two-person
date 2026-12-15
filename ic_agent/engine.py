@@ -139,6 +139,14 @@ def choose_tasks(state, date_key):
                 "spice_netlist": item.get(
                     "spice_netlist", ""
                 ),
+                
+                "simulation_specs": item.get(
+                    "simulation_specs", {}
+                ),
+                
+                "simulation_config": item.get(
+                    "simulation_config", {}
+                ),
 
                 "priority": item.get("priority", 3),
                 "estimated_hours": item.get("hours", 0),
