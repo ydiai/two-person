@@ -1,4 +1,3 @@
-
 import sys
 
 from ic_agent.cost_report import print_cost_report
@@ -6,38 +5,49 @@ from ic_agent.budget import budget_status
 
 
 def main():
+
     if len(sys.argv) < 2:
-        print("Usage: python -m ic_agent [daily|execute|status|cost|budget]")
+        print(
+            "Usage: python -m ic_agent "
+            "[daily|execute|status|cost|budget]"
+        )
         return
 
     command = sys.argv[1].lower()
 
-    if command == "cost":
-        print_cost_report()
+    try:
 
-    elif command == "budget":
-        print(budget_status())
+        if command == "cost":
+            print_cost_report()
 
-    elif command == "daily":
-        from ic_agent.engine import dispatch
+        elif command == "budget":
+            print(budget_status())
 
-        result = dispatch()
-        print(result)
+        elif command == "daily":
+            from ic_agent.engine import dispatch
+            print(dispatch())
 
-    elif command == "execute":
-        from ic_agent.engine import execute
+        elif command == "execute":
+            from ic_agent.engine import execute
+            print(execute())
 
-        result = execute()
-        print(result)
+        elif command == "status":
+            from ic_agent.engine import status
+            print(status())
 
-    elif command == "status":
-        from ic_agent.engine import status
+        else:
+            print(f"Unknown command: {command}")
+            print(
+                "Available commands: "
+                "daily, execute, status, cost, budget"
+            )
 
-        print(status())
+    except Exception as error:
 
-    else:
-        print(f"Unknown command: {command}")
-        print("Available commands: daily, execute, status, cost, budget")
+        print("IC Agent execution failed.")
+        print(f"Error: {type(error).__name__}: {error}")
+
+        raise
 
 
 if __name__ == "__main__":
