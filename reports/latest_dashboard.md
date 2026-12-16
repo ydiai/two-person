@@ -1,7 +1,7 @@
 # IC Design Agent Dashboard
 
-- Updated: 2026-12-15T11:36:10+00:00
-- Last dispatch: 2026-12-15
+- Updated: 2026-12-16T01:40:56+00:00
+- Last dispatch: 2026-12-16
 - Projects: 5
 
 | Project | Domain | Progress | Target | Risk | Blockers |
@@ -14,8 +14,8 @@
 
 ## Current Daily Tasks
 
-- [COMPLETED] C02: IR drop hotspot correlation (ASIC)
-- [COMPLETED] C03: Tapeout readiness gate audit (ASIC)
-- [COMPLETED] C01: Critical path timing ECO triage (ASIC)
-- [COMPLETED] P03: Efficiency and thermal loss breakdown (PMIC)
-- [COMPLETED] P01: Buck loop compensation review (PMIC)
+- [COMPLETED] P02: Load transient overshoot root-cause (PMIC)
+- [COMPLETED] A02: Input-referred noise budget (Analog IC)
+- [COMPLETED] A03: CMFB startup 與 common-mode settling (Analog IC)
+- [COMPLETED] A01: OTA compensation 與 Phase Margin corner review (Analog IC)
+- [COMPLETED] R03: PLL phase-noise budget (RFIC)
