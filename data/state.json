@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_dispatch": "2026-12-15",
+  "last_dispatch": "2026-12-16",
   "last_execution": null,
   "projects": {
     "ANA": {
@@ -665,79 +665,106 @@
   ],
   "daily_tasks": [
     {
-      "id": "C02",
-      "title": "IR drop hotspot correlation",
-      "objective": "比對 dynamic/static IR hotspot 與 high-activity region。",
-      "acceptance": "提供 worst drop、location、power domain、activity source、decap/strap action。",
-      "technical_context": "需區分 vector-based 與 vectorless activity；不可把估算當 sign-off。",
+      "id": "P02",
+      "title": "Load transient overshoot root-cause",
+      "objective": "比較 load step、slew rate、Cout/ESR 與 control response。",
+      "acceptance": "提供 ΔV、settling time、peak current、測試條件與改善前後比較。",
+      "technical_context": "需標明 load step amplitude、edge rate、Cout bias derating 與 ESR。",
       "priority": 1,
       "hours": 5,
-      "project_id": "ASIC",
-      "project_name": "Compute ASIC Tapeout",
-      "domain": "ASIC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-15T08:02:08+00:00",
-      "last_execution_at": "2026-12-15T11:35:13+00:00"
+      "project_id": "PMI",
+      "project_name": "Multi-Rail PMIC",
+      "domain": "PMIC",
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-16T01:39:23+00:00"
     },
     {
-      "id": "C03",
-      "title": "Tapeout readiness gate audit",
-      "objective": "逐項盤點 STA、DRC、LVS、ERC、antenna、EM/IR、formal、regression。",
-      "acceptance": "每個 gate 有工具版本、run ID、waiver、owner、reviewer 與狀態。",
-      "technical_context": "GDS release 必須版本鎖定、checksum、waiver closure 與正式簽核。",
-      "priority": 1,
-      "hours": 5,
-      "project_id": "ASIC",
-      "project_name": "Compute ASIC Tapeout",
-      "domain": "ASIC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-15T08:02:08+00:00",
-      "last_execution_at": "2026-12-15T11:35:20+00:00"
-    },
-    {
-      "id": "C01",
-      "title": "Critical path timing ECO triage",
-      "objective": "依 cell delay/net delay 拆解 critical path，提出 ECO 優先序。",
-      "acceptance": "列出最差 20 條 path、slack、path group、修正策略及 ECO 影響。",
-      "technical_context": "需檢查 setup、hold、clock skew、transition、capacitance 與 OCV。",
-      "priority": 1,
-      "hours": 6,
-      "project_id": "ASIC",
-      "project_name": "Compute ASIC Tapeout",
-      "domain": "ASIC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-15T08:02:08+00:00",
-      "last_execution_at": "2026-12-15T11:35:31+00:00"
-    },
-    {
-      "id": "P03",
-      "title": "Efficiency and thermal loss breakdown",
-      "objective": "拆分 MOSFET conduction/switching、inductor、driver 與 controller loss。",
-      "acceptance": "輸入輸出功率、效率、損耗加總與熱假設一致；列出溫度 margin。",
-      "technical_context": "同步整流 buck 需檢查 dead-time、reverse conduction 與 gate drive loss。",
+      "id": "A02",
+      "title": "Input-referred noise budget",
+      "objective": "拆解 input pair、load、bias branch 的 noise contribution。",
+      "acceptance": "提供 integrated noise、頻帶、noise density 與各支路貢獻表。",
+      "technical_context": "需區分 thermal / flicker noise，並註明積分頻帶與輸入等效定義。",
       "priority": 2,
       "hours": 4,
-      "project_id": "PMI",
-      "project_name": "Multi-Rail PMIC",
-      "domain": "PMIC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-15T08:02:08+00:00",
-      "last_execution_at": "2026-12-15T11:35:38+00:00"
+      "project_id": "ANA",
+      "project_name": "Analog Front-End / OTA",
+      "domain": "Analog IC",
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-16T01:39:23+00:00"
     },
     {
-      "id": "P01",
-      "title": "Buck loop compensation review",
-      "objective": "檢查 power stage、ESR zero、LC double pole 與補償網路。",
-      "acceptance": "提交 loop gain、crossover、phase margin、load/corner matrix；不得只用單一典型點。",
-      "technical_context": "示範條件：VIN 5–12 V、VOUT 1.2 V、IOUT 0–3 A；數值不是產品規格。",
+      "id": "A03",
+      "title": "CMFB startup 與 common-mode settling",
+      "objective": "確認 CMFB loop 啟動與輸出共模收斂。",
+      "acceptance": "提交 startup transient、settling time、common-mode target 與 overshoot。",
+      "technical_context": "檢查 CMFB loop polarity、補償與輸出負載依賴性。",
+      "priority": 2,
+      "hours": 4,
+      "project_id": "ANA",
+      "project_name": "Analog Front-End / OTA",
+      "domain": "Analog IC",
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-16T01:39:23+00:00"
+    },
+    {
+      "id": "A01",
+      "title": "OTA compensation 與 Phase Margin corner review",
+      "objective": "檢查 Miller compensation、零點位置與負載條件對 loop stability 的影響。",
+      "acceptance": "提交 TT/SS/FF、VDD min/nom/max、Cload min/max 的 PM/UGB 表；所有 corner 達專案假設門檻。",
+      "technical_context": "示範目標：PM ≥ 60°、UGB ≥ 20 MHz；需以實際 testbench 與 PDK 模型驗證。",
       "priority": 1,
       "hours": 5,
-      "project_id": "PMI",
-      "project_name": "Multi-Rail PMIC",
-      "domain": "PMIC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-15T08:02:08+00:00",
-      "last_execution_at": "2026-12-15T11:36:10+00:00"
+      "simulation_enabled": false,
+      "spice_netlist": "",
+      "simulation_specs": {
+        "ac": {
+          "phase_margin_deg_min": 60,
+          "ugb_hz_min": 20000000
+        }
+      },
+      "simulation_config": {
+        "analysis": [
+          "OPERATING_POINT",
+          "AC_ANALYSIS"
+        ],
+        "corners": [
+          "TT",
+          "SS",
+          "FF"
+        ],
+        "vdd_conditions": [
+          "MIN",
+          "NOM",
+          "MAX"
+        ],
+        "load_conditions": [
+          "MIN",
+          "MAX"
+        ],
+        "required_metrics": [
+          "PHASE_MARGIN",
+          "UNITY_GAIN_FREQUENCY"
+        ]
+      },
+      "project_id": "ANA",
+      "project_name": "Analog Front-End / OTA",
+      "domain": "Analog IC",
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-16T01:39:23+00:00"
+    },
+    {
+      "id": "R03",
+      "title": "PLL phase-noise budget",
+      "objective": "拆分 reference、PFD/CP、loop filter、VCO、divider noise。",
+      "acceptance": "提交 phase-noise offset table、integrated jitter 與 reference condition。",
+      "technical_context": "需區分 in-band/out-of-band noise、spur 與 integration limits。",
+      "priority": 2,
+      "hours": 4,
+      "project_id": "RF",
+      "project_name": "5G RF Transceiver",
+      "domain": "RFIC",
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-16T01:39:23+00:00"
     }
   ],
   "execution_history": [
@@ -1364,7 +1391,7 @@
       "timestamp": "2026-12-15T11:36:10+00:00"
     }
   ],
-  "updated_at": "2026-12-15T11:36:10+00:00",
+  "updated_at": "2026-12-16T01:39:23+00:00",
   "dispatch_history": [
     {
       "date": "2026-12-15",
@@ -1440,6 +1467,115 @@
           "domain": "PMIC",
           "status": "DISPATCHED",
           "dispatched_at": "2026-12-15T08:02:08+00:00"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-16",
+      "timestamp": "2026-12-16T01:39:23+00:00",
+      "task_count": 5,
+      "tasks": [
+        {
+          "id": "P02",
+          "title": "Load transient overshoot root-cause",
+          "objective": "比較 load step、slew rate、Cout/ESR 與 control response。",
+          "acceptance": "提供 ΔV、settling time、peak current、測試條件與改善前後比較。",
+          "technical_context": "需標明 load step amplitude、edge rate、Cout bias derating 與 ESR。",
+          "priority": 1,
+          "hours": 5,
+          "project_id": "PMI",
+          "project_name": "Multi-Rail PMIC",
+          "domain": "PMIC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-16T01:39:23+00:00"
+        },
+        {
+          "id": "A02",
+          "title": "Input-referred noise budget",
+          "objective": "拆解 input pair、load、bias branch 的 noise contribution。",
+          "acceptance": "提供 integrated noise、頻帶、noise density 與各支路貢獻表。",
+          "technical_context": "需區分 thermal / flicker noise，並註明積分頻帶與輸入等效定義。",
+          "priority": 2,
+          "hours": 4,
+          "project_id": "ANA",
+          "project_name": "Analog Front-End / OTA",
+          "domain": "Analog IC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-16T01:39:23+00:00"
+        },
+        {
+          "id": "A03",
+          "title": "CMFB startup 與 common-mode settling",
+          "objective": "確認 CMFB loop 啟動與輸出共模收斂。",
+          "acceptance": "提交 startup transient、settling time、common-mode target 與 overshoot。",
+          "technical_context": "檢查 CMFB loop polarity、補償與輸出負載依賴性。",
+          "priority": 2,
+          "hours": 4,
+          "project_id": "ANA",
+          "project_name": "Analog Front-End / OTA",
+          "domain": "Analog IC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-16T01:39:23+00:00"
+        },
+        {
+          "id": "A01",
+          "title": "OTA compensation 與 Phase Margin corner review",
+          "objective": "檢查 Miller compensation、零點位置與負載條件對 loop stability 的影響。",
+          "acceptance": "提交 TT/SS/FF、VDD min/nom/max、Cload min/max 的 PM/UGB 表；所有 corner 達專案假設門檻。",
+          "technical_context": "示範目標：PM ≥ 60°、UGB ≥ 20 MHz；需以實際 testbench 與 PDK 模型驗證。",
+          "priority": 1,
+          "hours": 5,
+          "simulation_enabled": false,
+          "spice_netlist": "",
+          "simulation_specs": {
+            "ac": {
+              "phase_margin_deg_min": 60,
+              "ugb_hz_min": 20000000
+            }
+          },
+          "simulation_config": {
+            "analysis": [
+              "OPERATING_POINT",
+              "AC_ANALYSIS"
+            ],
+            "corners": [
+              "TT",
+              "SS",
+              "FF"
+            ],
+            "vdd_conditions": [
+              "MIN",
+              "NOM",
+              "MAX"
+            ],
+            "load_conditions": [
+              "MIN",
+              "MAX"
+            ],
+            "required_metrics": [
+              "PHASE_MARGIN",
+              "UNITY_GAIN_FREQUENCY"
+            ]
+          },
+          "project_id": "ANA",
+          "project_name": "Analog Front-End / OTA",
+          "domain": "Analog IC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-16T01:39:23+00:00"
+        },
+        {
+          "id": "R03",
+          "title": "PLL phase-noise budget",
+          "objective": "拆分 reference、PFD/CP、loop filter、VCO、divider noise。",
+          "acceptance": "提交 phase-noise offset table、integrated jitter 與 reference condition。",
+          "technical_context": "需區分 in-band/out-of-band noise、spur 與 integration limits。",
+          "priority": 2,
+          "hours": 4,
+          "project_id": "RF",
+          "project_name": "5G RF Transceiver",
+          "domain": "RFIC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-16T01:39:23+00:00"
         }
       ]
     }
