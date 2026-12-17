@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_dispatch": "2026-12-16",
+  "last_dispatch": "2026-12-17",
   "last_execution": null,
   "projects": {
     "ANA": {
@@ -675,111 +675,74 @@
   ],
   "daily_tasks": [
     {
-      "id": "P02",
-      "title": "Load transient overshoot root-cause",
-      "objective": "比較 load step、slew rate、Cout/ESR 與 control response。",
-      "acceptance": "提供 ΔV、settling time、peak current、測試條件與改善前後比較。",
-      "technical_context": "需標明 load step amplitude、edge rate、Cout bias derating 與 ESR。",
+      "id": "R01",
+      "title": "LNA input matching and noise review",
+      "objective": "檢查 matching network、gain、NF 與穩定度的取捨。",
+      "acceptance": "提供 S11、gain、NF、stability factor 與 PVT 對照。",
+      "technical_context": "需註明 source impedance、頻帶、de-embedding 與 EM model revision。",
       "priority": 1,
       "hours": 5,
-      "project_id": "PMI",
-      "project_name": "Multi-Rail PMIC",
-      "domain": "PMIC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-16T01:39:23+00:00",
-      "last_execution_at": "2026-12-16T01:40:06+00:00"
-    },
-    {
-      "id": "A02",
-      "title": "Input-referred noise budget",
-      "objective": "拆解 input pair、load、bias branch 的 noise contribution。",
-      "acceptance": "提供 integrated noise、頻帶、noise density 與各支路貢獻表。",
-      "technical_context": "需區分 thermal / flicker noise，並註明積分頻帶與輸入等效定義。",
-      "priority": 2,
-      "hours": 4,
-      "project_id": "ANA",
-      "project_name": "Analog Front-End / OTA",
-      "domain": "Analog IC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-16T01:39:23+00:00",
-      "last_execution_at": "2026-12-16T01:40:12+00:00"
-    },
-    {
-      "id": "A03",
-      "title": "CMFB startup 與 common-mode settling",
-      "objective": "確認 CMFB loop 啟動與輸出共模收斂。",
-      "acceptance": "提交 startup transient、settling time、common-mode target 與 overshoot。",
-      "technical_context": "檢查 CMFB loop polarity、補償與輸出負載依賴性。",
-      "priority": 2,
-      "hours": 4,
-      "project_id": "ANA",
-      "project_name": "Analog Front-End / OTA",
-      "domain": "Analog IC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-16T01:39:23+00:00",
-      "last_execution_at": "2026-12-16T01:40:20+00:00"
-    },
-    {
-      "id": "A01",
-      "title": "OTA compensation 與 Phase Margin corner review",
-      "objective": "檢查 Miller compensation、零點位置與負載條件對 loop stability 的影響。",
-      "acceptance": "提交 TT/SS/FF、VDD min/nom/max、Cload min/max 的 PM/UGB 表；所有 corner 達專案假設門檻。",
-      "technical_context": "示範目標：PM ≥ 60°、UGB ≥ 20 MHz；需以實際 testbench 與 PDK 模型驗證。",
-      "priority": 1,
-      "hours": 5,
-      "simulation_enabled": false,
-      "spice_netlist": "",
-      "simulation_specs": {
-        "ac": {
-          "phase_margin_deg_min": 60,
-          "ugb_hz_min": 20000000
-        }
-      },
-      "simulation_config": {
-        "analysis": [
-          "OPERATING_POINT",
-          "AC_ANALYSIS"
-        ],
-        "corners": [
-          "TT",
-          "SS",
-          "FF"
-        ],
-        "vdd_conditions": [
-          "MIN",
-          "NOM",
-          "MAX"
-        ],
-        "load_conditions": [
-          "MIN",
-          "MAX"
-        ],
-        "required_metrics": [
-          "PHASE_MARGIN",
-          "UNITY_GAIN_FREQUENCY"
-        ]
-      },
-      "project_id": "ANA",
-      "project_name": "Analog Front-End / OTA",
-      "domain": "Analog IC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-16T01:39:23+00:00",
-      "last_execution_at": "2026-12-16T01:40:50+00:00"
-    },
-    {
-      "id": "R03",
-      "title": "PLL phase-noise budget",
-      "objective": "拆分 reference、PFD/CP、loop filter、VCO、divider noise。",
-      "acceptance": "提交 phase-noise offset table、integrated jitter 與 reference condition。",
-      "technical_context": "需區分 in-band/out-of-band noise、spur 與 integration limits。",
-      "priority": 2,
-      "hours": 4,
       "project_id": "RF",
       "project_name": "5G RF Transceiver",
       "domain": "RFIC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-16T01:39:23+00:00",
-      "last_execution_at": "2026-12-16T01:40:56+00:00"
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-17T01:30:11+00:00"
+    },
+    {
+      "id": "R02",
+      "title": "PA linearity and load-pull correlation",
+      "objective": "檢查 P1dB、IIP3/ACLR、效率與 load-pull optimum。",
+      "acceptance": "列出輸出功率、PAE、線性度、load impedance 與 thermal condition。",
+      "technical_context": "不可混用 CW、modulated waveform 與不同平均功率定義。",
+      "priority": 1,
+      "hours": 5,
+      "project_id": "RF",
+      "project_name": "5G RF Transceiver",
+      "domain": "RFIC",
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-17T01:30:11+00:00"
+    },
+    {
+      "id": "D01",
+      "title": "CDC synchronizer exception closure",
+      "objective": "逐條檢查跨時脈路徑、同步器結構與 waiver 合理性。",
+      "acceptance": "每條 waiver 有 source/destination clock、同步器證據、owner、reviewer 與 rationale。",
+      "technical_context": "檢查 async reset deassertion、reconvergence、pulse crossing、gray-coded pointer。",
+      "priority": 1,
+      "hours": 4,
+      "project_id": "DIG",
+      "project_name": "Digital SoC Subsystem",
+      "domain": "Digital IC",
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-17T01:30:11+00:00"
+    },
+    {
+      "id": "D03",
+      "title": "RTL lint 與 reset sequencing",
+      "objective": "清除高優先級 lint 並確認 reset release 行為。",
+      "acceptance": "lint 0 critical；reset assertion 與基本 regression 通過。",
+      "technical_context": "禁止以 blanket waiver 隱藏 latch、width mismatch 或 X-propagation。",
+      "priority": 2,
+      "hours": 4,
+      "project_id": "DIG",
+      "project_name": "Digital SoC Subsystem",
+      "domain": "Digital IC",
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-17T01:30:11+00:00"
+    },
+    {
+      "id": "D02",
+      "title": "STA setup/hold path triage",
+      "objective": "分類最差 setup/hold path 並提出可執行修正。",
+      "acceptance": "列出 startpoint/endpoint、slack、path group、cell/net delay、修正責任人。",
+      "technical_context": "示範需檢查 clock uncertainty、latency、OCV 與 constraint coverage。",
+      "priority": 1,
+      "hours": 5,
+      "project_id": "DIG",
+      "project_name": "Digital SoC Subsystem",
+      "domain": "Digital IC",
+      "status": "DISPATCHED",
+      "dispatched_at": "2026-12-17T01:30:11+00:00"
     }
   ],
   "execution_history": [
@@ -1530,7 +1493,7 @@
       "timestamp": "2026-12-16T01:40:56+00:00"
     }
   ],
-  "updated_at": "2026-12-16T01:40:56+00:00",
+  "updated_at": "2026-12-17T01:30:11+00:00",
   "dispatch_history": [
     {
       "date": "2026-12-15",
@@ -1715,6 +1678,83 @@
           "domain": "RFIC",
           "status": "DISPATCHED",
           "dispatched_at": "2026-12-16T01:39:23+00:00"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "timestamp": "2026-12-17T01:30:11+00:00",
+      "task_count": 5,
+      "tasks": [
+        {
+          "id": "R01",
+          "title": "LNA input matching and noise review",
+          "objective": "檢查 matching network、gain、NF 與穩定度的取捨。",
+          "acceptance": "提供 S11、gain、NF、stability factor 與 PVT 對照。",
+          "technical_context": "需註明 source impedance、頻帶、de-embedding 與 EM model revision。",
+          "priority": 1,
+          "hours": 5,
+          "project_id": "RF",
+          "project_name": "5G RF Transceiver",
+          "domain": "RFIC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-17T01:30:11+00:00"
+        },
+        {
+          "id": "R02",
+          "title": "PA linearity and load-pull correlation",
+          "objective": "檢查 P1dB、IIP3/ACLR、效率與 load-pull optimum。",
+          "acceptance": "列出輸出功率、PAE、線性度、load impedance 與 thermal condition。",
+          "technical_context": "不可混用 CW、modulated waveform 與不同平均功率定義。",
+          "priority": 1,
+          "hours": 5,
+          "project_id": "RF",
+          "project_name": "5G RF Transceiver",
+          "domain": "RFIC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-17T01:30:11+00:00"
+        },
+        {
+          "id": "D01",
+          "title": "CDC synchronizer exception closure",
+          "objective": "逐條檢查跨時脈路徑、同步器結構與 waiver 合理性。",
+          "acceptance": "每條 waiver 有 source/destination clock、同步器證據、owner、reviewer 與 rationale。",
+          "technical_context": "檢查 async reset deassertion、reconvergence、pulse crossing、gray-coded pointer。",
+          "priority": 1,
+          "hours": 4,
+          "project_id": "DIG",
+          "project_name": "Digital SoC Subsystem",
+          "domain": "Digital IC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-17T01:30:11+00:00"
+        },
+        {
+          "id": "D03",
+          "title": "RTL lint 與 reset sequencing",
+          "objective": "清除高優先級 lint 並確認 reset release 行為。",
+          "acceptance": "lint 0 critical；reset assertion 與基本 regression 通過。",
+          "technical_context": "禁止以 blanket waiver 隱藏 latch、width mismatch 或 X-propagation。",
+          "priority": 2,
+          "hours": 4,
+          "project_id": "DIG",
+          "project_name": "Digital SoC Subsystem",
+          "domain": "Digital IC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-17T01:30:11+00:00"
+        },
+        {
+          "id": "D02",
+          "title": "STA setup/hold path triage",
+          "objective": "分類最差 setup/hold path 並提出可執行修正。",
+          "acceptance": "列出 startpoint/endpoint、slack、path group、cell/net delay、修正責任人。",
+          "technical_context": "示範需檢查 clock uncertainty、latency、OCV 與 constraint coverage。",
+          "priority": 1,
+          "hours": 5,
+          "project_id": "DIG",
+          "project_name": "Digital SoC Subsystem",
+          "domain": "Digital IC",
+          "status": "DISPATCHED",
+          "dispatched_at": "2026-12-17T01:30:11+00:00"
         }
       ]
     }
