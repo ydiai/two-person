@@ -1,7 +1,7 @@
 # IC Design Agent Dashboard
 
-- Updated: 2026-12-16T01:40:56+00:00
-- Last dispatch: 2026-12-16
+- Updated: 2026-12-17T01:31:36+00:00
+- Last dispatch: 2026-12-17
 - Projects: 5
 
 | Project | Domain | Progress | Target | Risk | Blockers |
@@ -14,8 +14,8 @@
 
 ## Current Daily Tasks
 
-- [COMPLETED] P02: Load transient overshoot root-cause (PMIC)
-- [COMPLETED] A02: Input-referred noise budget (Analog IC)
-- [COMPLETED] A03: CMFB startup 與 common-mode settling (Analog IC)
-- [COMPLETED] A01: OTA compensation 與 Phase Margin corner review (Analog IC)
-- [COMPLETED] R03: PLL phase-noise budget (RFIC)
+- [COMPLETED] R01: LNA input matching and noise review (RFIC)
+- [COMPLETED] R02: PA linearity and load-pull correlation (RFIC)
+- [COMPLETED] D01: CDC synchronizer exception closure (Digital IC)
+- [COMPLETED] D03: RTL lint 與 reset sequencing (Digital IC)
+- [COMPLETED] D02: STA setup/hold path triage (Digital IC)
