@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_dispatch": "2026-12-17",
+  "last_dispatch": "2026-12-18",
   "last_execution": null,
   "projects": {
     "ANA": {
@@ -683,83 +683,7 @@
       "last_execution_status": "NOT_VERIFIED"
     }
   ],
-  "daily_tasks": [
-    {
-      "id": "R01",
-      "title": "LNA input matching and noise review",
-      "objective": "檢查 matching network、gain、NF 與穩定度的取捨。",
-      "acceptance": "提供 S11、gain、NF、stability factor 與 PVT 對照。",
-      "technical_context": "需註明 source impedance、頻帶、de-embedding 與 EM model revision。",
-      "priority": 1,
-      "hours": 5,
-      "project_id": "RF",
-      "project_name": "5G RF Transceiver",
-      "domain": "RFIC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-17T01:30:11+00:00",
-      "last_execution_at": "2026-12-17T01:30:39+00:00"
-    },
-    {
-      "id": "R02",
-      "title": "PA linearity and load-pull correlation",
-      "objective": "檢查 P1dB、IIP3/ACLR、效率與 load-pull optimum。",
-      "acceptance": "列出輸出功率、PAE、線性度、load impedance 與 thermal condition。",
-      "technical_context": "不可混用 CW、modulated waveform 與不同平均功率定義。",
-      "priority": 1,
-      "hours": 5,
-      "project_id": "RF",
-      "project_name": "5G RF Transceiver",
-      "domain": "RFIC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-17T01:30:11+00:00",
-      "last_execution_at": "2026-12-17T01:30:45+00:00"
-    },
-    {
-      "id": "D01",
-      "title": "CDC synchronizer exception closure",
-      "objective": "逐條檢查跨時脈路徑、同步器結構與 waiver 合理性。",
-      "acceptance": "每條 waiver 有 source/destination clock、同步器證據、owner、reviewer 與 rationale。",
-      "technical_context": "檢查 async reset deassertion、reconvergence、pulse crossing、gray-coded pointer。",
-      "priority": 1,
-      "hours": 4,
-      "project_id": "DIG",
-      "project_name": "Digital SoC Subsystem",
-      "domain": "Digital IC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-17T01:30:11+00:00",
-      "last_execution_at": "2026-12-17T01:30:51+00:00"
-    },
-    {
-      "id": "D03",
-      "title": "RTL lint 與 reset sequencing",
-      "objective": "清除高優先級 lint 並確認 reset release 行為。",
-      "acceptance": "lint 0 critical；reset assertion 與基本 regression 通過。",
-      "technical_context": "禁止以 blanket waiver 隱藏 latch、width mismatch 或 X-propagation。",
-      "priority": 2,
-      "hours": 4,
-      "project_id": "DIG",
-      "project_name": "Digital SoC Subsystem",
-      "domain": "Digital IC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-17T01:30:11+00:00",
-      "last_execution_at": "2026-12-17T01:31:04+00:00"
-    },
-    {
-      "id": "D02",
-      "title": "STA setup/hold path triage",
-      "objective": "分類最差 setup/hold path 並提出可執行修正。",
-      "acceptance": "列出 startpoint/endpoint、slack、path group、cell/net delay、修正責任人。",
-      "technical_context": "示範需檢查 clock uncertainty、latency、OCV 與 constraint coverage。",
-      "priority": 1,
-      "hours": 5,
-      "project_id": "DIG",
-      "project_name": "Digital SoC Subsystem",
-      "domain": "Digital IC",
-      "status": "COMPLETED",
-      "dispatched_at": "2026-12-17T01:30:11+00:00",
-      "last_execution_at": "2026-12-17T01:31:36+00:00"
-    }
-  ],
+  "daily_tasks": [],
   "execution_history": [
     {
       "date": "2026-12-15",
@@ -1632,7 +1556,7 @@
       "timestamp": "2026-12-17T01:31:36+00:00"
     }
   ],
-  "updated_at": "2026-12-17T01:31:36+00:00",
+  "updated_at": "2026-12-18T01:30:43+00:00",
   "dispatch_history": [
     {
       "date": "2026-12-15",
@@ -1896,6 +1820,12 @@
           "dispatched_at": "2026-12-17T01:30:11+00:00"
         }
       ]
+    },
+    {
+      "date": "2026-12-18",
+      "timestamp": "2026-12-18T01:30:43+00:00",
+      "task_count": 0,
+      "tasks": []
     }
   ]
 }
